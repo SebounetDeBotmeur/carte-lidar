@@ -53,7 +53,7 @@
         align-items: flex-end;
         gap: 8px;
       }
-      #droite { display: flex; flex-direction: column; gap: 8px; }
+      #gauche, #droite { display: flex; flex-direction: column; gap: 8px; }
       #fiche {
         flex-basis: 100%;
         margin: 0;
@@ -92,6 +92,7 @@
         color: #fff;
       }
       #chemins[aria-pressed='true'] { background: #00873c; }
+      #vegetation[aria-pressed='true'] { background: #3f6b1f; }
       #cadastre[aria-pressed='true'] { background: var(--cadastre); }
       footer {
         padding: 6px var(--marge) calc(env(safe-area-inset-bottom) + 6px);
@@ -108,7 +109,10 @@
       <p id="message" role="alert" hidden></p>
       <div id="commandes" hidden>
         <p id="fiche" role="status" hidden></p>
-        <div id="choix" role="group" aria-label="Vue de la carte"></div>
+        <div id="gauche">
+          <button id="vegetation" type="button" aria-pressed="true" hidden>Végétation</button>
+          <div id="choix" role="group" aria-label="Vue de la carte"></div>
+        </div>
         <div id="droite">
           <button id="chemins" type="button" aria-pressed="true">Chemins</button>
           <button id="cadastre" type="button" aria-pressed="false">Cadastre</button>
@@ -470,8 +474,18 @@ function changerVue(nouvelle) {
   reglerFinesse(vue.finesse);
   map.set(vue.settings);
   map.setShader('terrain', vue.ombrage);
+  $('vegetation').hidden = vue !== VUES['3D'];
   if (sol) map.flyTo({ target: sol, distance, bearing: (heading * 180) / Math.PI, pitch: vue.pitch, duration: 900 });
 }
+
+// La végétation ne se règle qu'en 3D ; le choix est gardé quand on change de vue.
+$('vegetation').addEventListener('click', () => {
+  const { settings } = VUES['3D'];
+  const visible = settings.vegetation === 'hidden';
+  settings.vegetation = visible ? PRESETS.lod1.vegetation : 'hidden';
+  $('vegetation').setAttribute('aria-pressed', String(visible));
+  map.set({ vegetation: settings.vegetation });
+});
 
 for (const [nom, v] of Object.entries(VUES)) {
   const bouton = document.createElement('button');
