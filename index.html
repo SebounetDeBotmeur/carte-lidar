@@ -186,6 +186,7 @@ const BRETAGNE = ORDINATEUR
   : { vue: { target: [255000, 6720500, 0], distance: 742000, bearing: 6.9, pitch: -85.2 }, photos: [6, 7, 8] };
 const DUREE_DESCENTE = 7000; // ms
 const DUREE_POUSSE = 5000; // ms, les arbres apparaissent et grandissent après la descente
+const DUREE_POUSSE_BOUTON = 2500; // ms, avec le bouton « Végétation »
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
 
@@ -616,7 +617,7 @@ async function chargerChemins() {
   afficherChemins();
 }
 
-// Bâtiments numérotés de B1 à B10 : emprises de la BD TOPO, ou du plan de seb quand l'IGN ne les a pas.
+// Bâtiments : emprises de la BD TOPO, ou du plan de seb quand l'IGN ne les a pas.
 async function chargerBatiments() {
   const reponse = await fetch('batiments.geojson');
   if (!reponse.ok) throw new Error(`Bâtiments : ${reponse.status}`);
@@ -657,21 +658,21 @@ function ajouterPastilles(features, visible) {
   for (const { properties, geometry } of features) {
     // Le numéro d'un chemin (`n`) ne s'affiche qu'au toucher, avec son nom.
     if (geometry.type !== 'Point' || properties.n) continue;
-    const { icone, cote, couleur, nom, numero, hauteur, etiquette, repere } = properties;
+    const { icone, cote, couleur, nom, hauteur, etiquette, repere } = properties;
     const element = document.createElement('span');
     element.style.setProperty('--couleur', couleur);
     if (icone) {
       element.className = `lieu ${icone} ${cote ?? ''}`;
       element.innerHTML = ICONES[icone];
-      element.append(Object.assign(document.createElement('b'), { textContent: etiquette ?? (numero ? `${numero} ${nom}` : nom) }));
+      element.append(Object.assign(document.createElement('b'), { textContent: etiquette ?? nom }));
     } else {
       element.className = 'batiment';
-      element.textContent = etiquette ?? numero;
+      element.textContent = nom;
     }
     element.style.background = couleur ?? '#5a281e';
     element.hidden = true;
     $('pastilles').append(element);
-    pastilles.push({ element, properties, visible, sol: toL93(...geometry.coordinates), hauteur: repere ?? hauteur ?? 0, centree: !icone && !!numero, ecran: null });
+    pastilles.push({ element, properties, visible, sol: toL93(...geometry.coordinates), hauteur: repere ?? hauteur ?? 0, centree: !icone, ecran: null });
   }
 }
 
@@ -736,14 +737,14 @@ function objetTouche(hit) {
     || null;
 }
 
-function decrire({ n, numero, nom, surface, hauteur }) {
-  if (!numero) return n ? `${n} : ${nom}` : nom;
+function decrire({ n, nom, surface, hauteur }) {
+  if (n) return `${n} : ${nom}`;
   const details = [
-    nom ?? 'bâtiment sans nom',
+    nom,
     surface && `${surface} m²`,
     hauteur && `${hauteur.toLocaleString('fr-FR')} m de haut`,
   ];
-  return `${numero} : ${details.filter(Boolean).join(', ')}`;
+  return details.filter(Boolean).join(', ');
 }
 
 function toucher(hit) {
@@ -853,22 +854,30 @@ $('batiments').addEventListener('click', () => {
 
 const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-// Végétation progressive, à la demande de seb : `part` va de 0 (aucun arbre) à 1 (tous, à leur taille).
+// Végétation progressive, à la demande de seb : 0 = sous le sol, 1 = tous les arbres à leur taille.
+let pousse = 1;
+let tourPousse = 0; // une animation plus récente arrête la précédente
 function reglerPousse(part) {
+  pousse = part;
   const p = part * part * (3 - 2 * part);
-  map.set({ treeDensity: Math.min(1, p * 1.5), treeScale: 0.25 + 0.75 * p });
+  map.set({ treeDensity: Math.min(1, p * 2.5), treeScale: 0.25 + 0.75 * Math.max(0, (p - 0.15) / 0.85) });
 }
 
-async function pousser() {
-  await map.whenIdle(2500); // les arbres sont chargés avant de pousser
+// Renvoie faux si une autre animation a pris la suite.
+async function faireVarierPousse(vers, duree) {
+  const tour = ++tourPousse;
+  if (vers > pousse) await map.whenIdle(2500); // les arbres sont chargés avant de pousser
+  const depuis = pousse;
+  const ms = duree * Math.abs(vers - depuis);
   let debut = null;
-  const avancer = (t) => {
+  while (tour === tourPousse && pousse !== vers) {
+    const t = await new Promise((ok) => requestAnimationFrame(ok));
+    if (tour !== tourPousse) break;
     debut ??= t;
-    const part = Math.min(1, (t - debut) / DUREE_POUSSE);
-    reglerPousse(part);
-    if (part < 1) requestAnimationFrame(avancer);
-  };
-  requestAnimationFrame(avancer);
+    const part = Math.min(1, (t - debut) / ms);
+    reglerPousse(part < 1 ? depuis + (vers - depuis) * part : vers);
+  }
+  return tour === tourPousse;
 }
 
 // Descente animée depuis la Bretagne ; un clic, la molette ou une touche mène tout de suite à l'arrivée.
@@ -889,7 +898,7 @@ async function descendre() {
     enDescente = false;
     $('carte').style.opacity = '';
     map.jumpTo(DEPART);
-    pousser();
+    faireVarierPousse(1, DUREE_POUSSE);
   };
   for (const g of gestes) addEventListener(g, arriver, { capture: true, passive: true });
   // La Bretagne apparaît une fois sa photo aérienne chargée, puis la descente commence.
@@ -922,6 +931,8 @@ function changerVue(nouvelle) {
   vue = nouvelle;
   reglerFinesse(vue.finesse);
   map.set(vue.settings);
+  tourPousse++;
+  reglerPousse(VUES['3D'].settings.vegetation === 'hidden' ? 0 : 1);
   map.setShader('terrain', vue.ombrage);
   accorderPage();
   for (const m of modeles) m.objet.setVisible(m.visible());
@@ -933,7 +944,10 @@ $('vegetation').addEventListener('click', () => {
   const visible = settings.vegetation === 'hidden';
   settings.vegetation = visible ? PRESETS.lod1.vegetation : 'hidden';
   $('vegetation').setAttribute('aria-pressed', String(visible));
-  map.set({ vegetation: settings.vegetation });
+  if (visible) map.set({ vegetation: settings.vegetation });
+  faireVarierPousse(visible ? 1 : 0, DUREE_POUSSE_BOUTON).then((finie) => {
+    if (finie && !visible) map.set({ vegetation: 'hidden' });
+  });
 });
 
 for (const [nom, v] of Object.entries(VUES)) {
