@@ -494,6 +494,11 @@ async function chargerLimite() {
 }
 
 const SUPPRIMES = ['BATIMENT0000000023504533']; // B7 : bâtiment de l'IGN retiré à la demande de seb
+// Éléments du décor en 3D, sans étiquette : le gros rocher entre B3 et le grand hangar.
+const DECOR = [{
+  id: 'rocher', modele: 'rocher.glb?v=1', position: [177533.1, 6830380.8, 205], cap: 180,
+  arbres: ['355/1660/198', '355/1660/177'],
+}];
 const COUCHES_CHEMINS = ['chemins-fond', 'eau-bord', 'eau', 'chemins-prise', 'chemins-bord', 'chemins'];
 
 async function chargerChemins() {
@@ -541,11 +546,12 @@ async function chargerBatiments() {
   ajouterPastilles(features, () => batiments);
   afficherBatiments();
   for (const id of SUPPRIMES) map.setFeatureState('buildings', id, { hidden: true });
-  await Promise.all(emprises.filter((f) => f.properties.modele).map(poserModele));
+  const objets = [...emprises.map((f) => f.properties), ...DECOR];
+  await Promise.all(objets.filter((o) => o.modele).map(poserModele));
 }
 
 // Bâtiment personnalisé : son modèle 3D remplace le volume de l'IGN et les arbres qui le traversent.
-async function poserModele({ properties: { id, ign, arbres = [], modele, position, cap } }) {
+async function poserModele({ id, ign, arbres = [], modele, position, cap }) {
   const objet = await map.addModel(`batiment-${id}`, {
     url: modele, position, bearing: cap, visible: vue === VUES['3D'],
   });
