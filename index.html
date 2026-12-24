@@ -582,12 +582,8 @@ const LIEUX = [{
   properties: { icone: 'texte', cote: 'centre', etiquette: 'Roch Glazik', nom: 'Roch Glazik, le rocher au loup', couleur: '#3c434b', repere: 12 },
   geometry: { type: 'Point', coordinates: [-4.063868270480509, 48.361273002022806] },
 }];
-// Couleur des chemins selon la vue (chemins.geojson garde celles du plan) : celle de la route de l'IGN en 3D,
-// à la demande de seb, et le granit jaune sur le relief gris.
-const COULEURS_CHEMINS = {
-  LiDAR: { chemin: '#dfcb90', bord: '#7d6238' },
-  '3D': { chemin: '#282e38', bord: '#282e38' },
-};
+// Couleur des chemins, celle de la route de l'IGN en 3D, à la demande de seb (chemins.geojson garde celles du plan).
+const COULEUR_CHEMINS = '#282e38';
 const COUCHES_CHEMINS = ['chemins-fond', 'eau-bord', 'eau', 'chemins-prise', 'chemins-bord', 'chemins'];
 
 async function chargerChemins() {
@@ -610,18 +606,10 @@ async function chargerChemins() {
   tracer('eau', eau, { 'line-color': ['get', 'couleur'], 'line-width': ['coalesce', ['get', 'largeur'], 4] }, true);
   // Bande presque invisible, plus large que le chemin : de loin, il reste facile à toucher.
   tracer('chemins-prise', chemin, { 'line-color': ['get', 'couleur'], 'line-width': 16, 'line-opacity': 0.01 }, true);
-  tracer('chemins-bord', chemin, { 'line-color': COULEURS_CHEMINS['3D'].bord, 'line-width': ['+', ['get', 'metres'], 0.5], 'line-width-unit': 'meters' });
-  tracer('chemins', chemin, { 'line-color': COULEURS_CHEMINS['3D'].chemin, 'line-width': ['get', 'metres'], 'line-width-unit': 'meters' }, true);
+  tracer('chemins-bord', chemin, { 'line-color': COULEUR_CHEMINS, 'line-width': ['+', ['get', 'metres'], 0.5], 'line-width-unit': 'meters' });
+  tracer('chemins', chemin, { 'line-color': COULEUR_CHEMINS, 'line-width': ['get', 'metres'], 'line-width-unit': 'meters' }, true);
   ajouterPastilles(features, () => chemins);
-  colorerChemins();
   afficherChemins();
-}
-
-function colorerChemins() {
-  if (!map.getLayer('chemins')) return;
-  const { chemin, bord } = COULEURS_CHEMINS[vue === VUES.LiDAR ? 'LiDAR' : '3D'];
-  map.setPaintProperty('chemins-bord', 'line-color', bord);
-  map.setPaintProperty('chemins', 'line-color', chemin);
 }
 
 // Bâtiments numérotés de B1 à B10 : emprises de la BD TOPO, ou du plan de seb quand l'IGN ne les a pas.
@@ -911,7 +899,6 @@ function changerVue(nouvelle) {
   reglerFinesse(vue.finesse);
   map.set(vue.settings);
   map.setShader('terrain', vue.ombrage);
-  colorerChemins();
   accorderPage();
   for (const m of modeles) m.objet.setVisible(m.visible());
 }
