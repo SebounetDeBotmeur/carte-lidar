@@ -569,8 +569,9 @@ async function poserModele({ id, ign, arbres = [], modele, position, cap }) {
 
 function ajouterPastilles(features, visible) {
   for (const { properties, geometry } of features) {
-    if (geometry.type !== 'Point') continue;
-    const { icone, cote, couleur, nom, n, numero, hauteur, etiquette, repere } = properties;
+    // Le numéro d'un chemin (`n`) ne s'affiche qu'au toucher, avec son nom.
+    if (geometry.type !== 'Point' || properties.n) continue;
+    const { icone, cote, couleur, nom, numero, hauteur, etiquette, repere } = properties;
     const element = document.createElement('span');
     element.style.setProperty('--couleur', couleur);
     if (icone) {
@@ -578,8 +579,8 @@ function ajouterPastilles(features, visible) {
       element.innerHTML = ICONES[icone];
       element.append(Object.assign(document.createElement('b'), { textContent: numero ? `${numero} ${nom}` : nom }));
     } else {
-      element.className = numero ? 'batiment' : '';
-      element.textContent = etiquette ?? numero ?? n;
+      element.className = 'batiment';
+      element.textContent = etiquette ?? numero;
     }
     element.style.background = couleur ?? '#5a281e';
     element.hidden = true;
