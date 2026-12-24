@@ -110,6 +110,8 @@
       #pastilles .texte.droite b { left: 9px; right: auto; }
       #pastilles .texte.centre b { left: 0; right: auto; transform: translateX(-50%); }
       #pastilles .gauche b { left: auto; right: 34px; }
+      #pastilles .batiment { top: -11px; left: -15px; width: 30px; height: 22px; border-radius: 5px; font-size: 12px; line-height: 18px; }
+      #batiments[aria-pressed='true'] { background: #5a281e; }
       #chemins[aria-pressed='true'] { background: #00873c; }
       #vegetation[aria-pressed='true'] { background: #3f6b1f; }
       #cadastre[aria-pressed='true'] { background: var(--cadastre); }
@@ -144,6 +146,7 @@
           <div id="choix" role="group" aria-label="Vue de la carte"></div>
         </div>
         <div id="droite">
+          <button id="batiments" type="button" aria-pressed="true">Bâtiments</button>
           <button id="chemins" type="button" aria-pressed="true">Chemins</button>
           <button id="cadastre" type="button" aria-pressed="false">Cadastre</button>
           <button id="position" type="button" aria-pressed="false">Ma position</button>
@@ -410,7 +413,7 @@ async function montrerParcelles(parcelles) {
     await source.setData(parcelles);
   } else {
     // Les chemins et ma position restent au-dessus.
-    const dessous = ['propriete-bord', 'chemins-fond', 'precision'].find((id) => map.getLayer(id));
+    const dessous = ['propriete-bord', 'batiments-fond', 'chemins-fond', 'precision'].find((id) => map.getLayer(id));
     map.addSource('cadastre', { type: 'geojson', data: parcelles, promoteId: 'idu' });
     map.addLayer({
       id: 'parcelles-fond', type: 'fill', source: 'cadastre', drape: 'ground',
@@ -462,13 +465,15 @@ const ICONES = {
   texte: '', // un nom seul, écrit à côté du tracé
 };
 let chemins = true;
-let pastilles = [];
+let batiments = true;
+let emprises = []; // polygones des bâtiments
+const pastilles = [];
 
 // Limite de propriété : toujours affichée, dans les deux vues, et aussi par-dessus les arbres.
 async function chargerLimite() {
   const reponse = await fetch('limite.geojson');
   if (!reponse.ok) throw new Error(`Limite de propriété : ${reponse.status}`);
-  const dessous = ['chemins-fond', 'precision'].find((id) => map.getLayer(id));
+  const dessous = ['batiments-fond', 'chemins-fond', 'precision'].find((id) => map.getLayer(id));
   map.addSource('propriete', { type: 'geojson', data: await reponse.json() });
   map.addLayer({
     id: 'propriete-bord', type: 'line', source: 'propriete', interactive: false,
@@ -499,30 +504,60 @@ async function chargerChemins() {
     id: 'chemins', type: 'line', source: 'chemins', drape: 'ground',
     paint: { 'line-color': ['get', 'couleur'], 'line-width': ['coalesce', ['get', 'largeur'], 4] },
   }, dessous);
-  pastilles = features.filter((f) => f.geometry.type === 'Point').map((f) => {
-    const element = document.createElement('span');
-    element.style.setProperty('--couleur', f.properties.couleur);
-    if (f.properties.icone) {
-      element.className = `lieu ${f.properties.icone} ${f.properties.cote ?? ''}`;
-      element.innerHTML = ICONES[f.properties.icone];
-      element.append(Object.assign(document.createElement('b'), { textContent: f.properties.nom }));
-    } else {
-      element.textContent = f.properties.n;
-    }
-    element.style.background = f.properties.couleur;
-    element.hidden = true;
-    $('pastilles').append(element);
-    return { element, properties: f.properties, sol: toL93(...f.geometry.coordinates), ecran: null };
-  });
+  ajouterPastilles(features, () => chemins);
   afficherChemins();
 }
 
+// Bâtiments numérotés de B1 à B10 : emprises de la BD TOPO, ou du plan de seb quand l'IGN ne les a pas.
+async function chargerBatiments() {
+  const reponse = await fetch('batiments.geojson');
+  if (!reponse.ok) throw new Error(`Bâtiments : ${reponse.status}`);
+  const { features } = await reponse.json();
+  emprises = features.filter((f) => f.geometry.type === 'Polygon');
+  const dessous = ['chemins-fond', 'precision'].find((id) => map.getLayer(id));
+  map.addSource('batiments', { type: 'geojson', data: { type: 'FeatureCollection', features: emprises } });
+  map.addLayer({
+    id: 'batiments-fond', type: 'fill', source: 'batiments', drape: 'ground',
+    paint: { 'fill-color': '#5a281e', 'fill-opacity': 0.55 },
+  }, dessous);
+  map.addLayer({
+    id: 'batiments', type: 'line', source: 'batiments', drape: 'ground', interactive: false,
+    paint: { 'line-color': '#5a281e', 'line-width': 2 },
+  }, dessous);
+  ajouterPastilles(features, () => batiments);
+  afficherBatiments();
+}
+
+function ajouterPastilles(features, visible) {
+  for (const { properties, geometry } of features) {
+    if (geometry.type !== 'Point') continue;
+    const { icone, cote, couleur, nom, n, numero, hauteur } = properties;
+    const element = document.createElement('span');
+    element.style.setProperty('--couleur', couleur);
+    if (icone) {
+      element.className = `lieu ${icone} ${cote ?? ''}`;
+      element.innerHTML = ICONES[icone];
+      element.append(Object.assign(document.createElement('b'), { textContent: numero ? `${numero} ${nom}` : nom }));
+    } else {
+      element.className = numero ? 'batiment' : '';
+      element.textContent = numero ?? n;
+    }
+    element.style.background = couleur ?? '#5a281e';
+    element.hidden = true;
+    $('pastilles').append(element);
+    pastilles.push({ element, properties, visible, sol: toL93(...geometry.coordinates), hauteur: hauteur ?? 0, ecran: null });
+  }
+}
+
 function placerPastilles() {
-  const visibles = chemins && distanceSol() < DISTANCE_MAX_PASTILLES;
+  const proche = distanceSol() < DISTANCE_MAX_PASTILLES;
+  const toits = vue === VUES['3D']; // en 3D, le numéro se pose sur le toit
   for (const p of pastilles) {
     const [x, y] = p.sol;
     p.z = map.groundHeight(x, y) ?? p.z;
-    p.ecran = visibles && p.z !== undefined ? map.project([x, y, p.z]) : null;
+    p.ecran = proche && p.visible() && p.z !== undefined
+      ? map.project([x, y, p.z + (toits ? p.hauteur : 0)])
+      : null;
     p.element.hidden = !p.ecran;
     if (p.ecran) p.element.style.transform = `translate(${p.ecran[0]}px, ${p.ecran[1]}px)`;
   }
@@ -535,16 +570,44 @@ function afficherChemins() {
   placerPastilles();
 }
 
-const cheminTouche = (hit) =>
-  pastilles.find((p) => p.ecran && Math.hypot(p.ecran[0] - hit.sx, p.ecran[1] - hit.sy) < 18)?.properties
-  ?? hit.geojsonFeatures.find((f) => f.layer === 'chemins' || f.layer === 'chemins-fond')?.properties;
+function afficherBatiments() {
+  for (const id of ['batiments-fond', 'batiments']) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', batiments ? 'visible' : 'none');
+  }
+  placerPastilles();
+}
+
+// Ce qui est sous le doigt : la pastille la plus proche, puis un bâtiment, puis un chemin ou l'eau.
+function objetTouche(hit) {
+  const [pastille] = pastilles
+    .filter((p) => p.ecran)
+    .map((p) => ({ p, d: Math.hypot(p.ecran[0] - hit.sx, p.ecran[1] - hit.sy) }))
+    .filter(({ d }) => d < 18)
+    .sort((a, b) => a.d - b.d);
+  if (pastille) return pastille.p.properties;
+  const entite = (...couches) => hit.geojsonFeatures.find((f) => couches.includes(f.layer))?.properties;
+  const enVolume = hit.feature?.layer === 'buildings' && emprises.find((f) => f.properties.ign === hit.feature.id);
+  return (batiments && (enVolume?.properties ?? entite('batiments-fond')))
+    || (chemins && entite('chemins', 'chemins-fond'))
+    || null;
+}
+
+function decrire({ n, numero, nom, surface, hauteur }) {
+  if (!numero) return n ? `${n} : ${nom}` : nom;
+  const details = [
+    nom ?? 'bâtiment sans nom',
+    surface && `${surface} m²`,
+    hauteur && `${hauteur.toLocaleString('fr-FR')} m de haut`,
+  ];
+  return `${numero} : ${details.filter(Boolean).join(', ')}`;
+}
 
 function toucher(hit) {
-  const chemin = hit && chemins && cheminTouche(hit);
-  choisir(!chemin && cadastre ? hit?.geojsonFeatures.find((f) => f.layer === 'parcelles-fond') : null);
-  if (!chemin) return;
+  const objet = hit && objetTouche(hit);
+  choisir(!objet && cadastre ? hit?.geojsonFeatures.find((f) => f.layer === 'parcelles-fond') : null);
+  if (!objet) return;
   touche = true;
-  ficher(chemin.n ? `${chemin.n} : ${chemin.nom}` : chemin.nom);
+  ficher(decrire(objet));
 }
 
 // Mention exigée par la Licence Ouverte, ouverte et refermée par le bouton « i ».
@@ -563,6 +626,13 @@ $('chemins').addEventListener('click', () => {
   $('chemins').setAttribute('aria-pressed', String(chemins));
   if (!choisie) choisir(null);
   afficherChemins();
+});
+
+$('batiments').addEventListener('click', () => {
+  batiments = !batiments;
+  $('batiments').setAttribute('aria-pressed', String(batiments));
+  if (!choisie) choisir(null);
+  afficherBatiments();
 });
 
 // Boutons et couleur des barres du téléphone selon la vue.
@@ -647,6 +717,10 @@ try {
   chargerLimite().catch((e) => {
     console.error(e);
     ficher("La limite de propriété n'a pas pu être chargée. Rouvrez la carte.");
+  });
+  chargerBatiments().catch((e) => {
+    console.error(e);
+    ficher("Les bâtiments n'ont pas pu être chargés. Rouvrez la carte.");
   });
   chargerChemins().catch((e) => {
     console.error(e);
