@@ -52,7 +52,9 @@
         justify-content: space-between;
         align-items: flex-end;
         gap: 8px;
+        pointer-events: none; /* la carte se touche aussi entre les boutons */
       }
+      #commandes button { pointer-events: auto; }
       #gauche, #droite { display: flex; flex-direction: column; gap: 8px; }
       #fiche {
         flex-basis: 100%;
