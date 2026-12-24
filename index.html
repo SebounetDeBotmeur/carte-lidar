@@ -194,10 +194,12 @@ fn surface(s: Surface) -> vec3f {
   return clamp(mix(c * clair / l, clair * vec3f(0.96, 1.07, 0.76), ombre * 0.85), vec3f(0.0), vec3f(1.0));
 }`;
 
-// Arbres de la vue 3D, éclaircis pour s'accorder au sol.
+// Arbres de la vue 3D, éclaircis pour s'accorder au sol ; ceux que la photo montre bleus, à l'ombre, sont reverdis.
 const ARBRES_CLAIRS = `
 fn surface(s: Surface) -> vec3f {
-  let c = max(s.color, vec3f(0.004));
+  var c = max(s.color, vec3f(0.004));
+  let bleu = max(c.b - 0.72 * c.g, 0.0);
+  c += bleu * vec3f(0.3, 0.45, -1.0);
   let l = dot(c, vec3f(0.299, 0.587, 0.114));
   return clamp(c * pow(l, 0.7) * 1.05 / l, vec3f(0.0), vec3f(1.0));
 }`;
@@ -224,6 +226,7 @@ fn post(p: Pixel) -> vec3f {
   let vif = max(p.color.r, max(p.color.g, p.color.b)) - min(p.color.r, min(p.color.g, p.color.b));
   var c = max(vec3f(l) + (p.color - l) * (1.75 - 0.5 * vif), vec3f(0.0));
   if (p.kind == 6u) {
+    c.b = min(c.b, 0.58 * (c.r + c.g)); // toits bleuis par l'ombre sur la photo
     c = pow(c, vec3f(0.68)) * 1.12 + vec3f(0.05, 0.04, 0.02);
   } else if (p.depth < 1200.0 && !rocher(p.world.xy)) {
     var lueur = 0.0;
@@ -562,8 +565,8 @@ const LIEUX = [{
   properties: { icone: 'texte', cote: 'centre', etiquette: 'Roch Glazik', nom: 'Roch Glazik, le rocher au loup', couleur: '#3c434b', repere: 12 },
   geometry: { type: 'Point', coordinates: [-4.063868270480509, 48.361273002022806] },
 }];
-// Chemins en granit jaune, la teinte des murs du manoir (chemins.geojson garde les couleurs du plan).
-const GRANIT = { pierre: '#d4b67a', bord: '#7d6238' };
+// Chemins en granit jaune, la teinte des murs du manoir une fois ravivée par ECLAT (chemins.geojson garde les couleurs du plan).
+const GRANIT = { pierre: '#dfcb90', bord: '#7d6238' };
 const COUCHES_CHEMINS = ['chemins-fond', 'eau-bord', 'eau', 'chemins-prise', 'chemins-bord', 'chemins'];
 
 async function chargerChemins() {
