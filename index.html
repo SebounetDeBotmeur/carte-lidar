@@ -514,6 +514,8 @@ const LIEUX = [{
   properties: { icone: 'texte', cote: 'centre', etiquette: 'Roch Glazik', nom: 'Roch Glazik, le rocher au loup', couleur: '#3c434b', repere: 12 },
   geometry: { type: 'Point', coordinates: [-4.063868270480509, 48.361273002022806] },
 }];
+// Chemins en granit jaune, la teinte des murs du manoir (chemins.geojson garde les couleurs du plan).
+const GRANIT = { pierre: '#d4b67a', bord: '#7d6238' };
 const COUCHES_CHEMINS = ['chemins-fond', 'eau-bord', 'eau', 'chemins-prise', 'chemins-bord', 'chemins'];
 
 async function chargerChemins() {
@@ -536,8 +538,8 @@ async function chargerChemins() {
   tracer('eau', eau, { 'line-color': ['get', 'couleur'], 'line-width': ['coalesce', ['get', 'largeur'], 4] }, true);
   // Bande presque invisible, plus large que le chemin : de loin, il reste facile à toucher.
   tracer('chemins-prise', chemin, { 'line-color': ['get', 'couleur'], 'line-width': 16, 'line-opacity': 0.01 }, true);
-  tracer('chemins-bord', chemin, { 'line-color': '#ffffff', 'line-width': ['+', ['get', 'metres'], 0.5], 'line-width-unit': 'meters' });
-  tracer('chemins', chemin, { 'line-color': ['get', 'couleur'], 'line-width': ['get', 'metres'], 'line-width-unit': 'meters' }, true);
+  tracer('chemins-bord', chemin, { 'line-color': GRANIT.bord, 'line-width': ['+', ['get', 'metres'], 0.5], 'line-width-unit': 'meters' });
+  tracer('chemins', chemin, { 'line-color': GRANIT.pierre, 'line-width': ['get', 'metres'], 'line-width-unit': 'meters' }, true);
   ajouterPastilles(features, () => chemins);
   afficherChemins();
 }
