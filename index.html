@@ -172,11 +172,16 @@
 import { DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toL93, toWgs84, zonageLabels } from './douar.js';
 
 const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
+// L'adresse avec ?arbres ouvre le mode de suppression des arbres, vu de haut.
+const ELAGAGE = new URLSearchParams(location.search).has('arbres');
 // Vues d'ouverture choisies par seb, d'après ses captures (Cannanot, Sizun) : point regardé en Lambert 93 et altitude IGN69.
 // Ordinateur : souris ou pavé tactile, et fenêtre plus large que haute.
 const DEPART = { target: [177539.8, 6830431.2, 205], distance: 997, bearing: 177, pitch: -88.7 };
 const ORDINATEUR = matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth > innerHeight;
 const DEPART_ORDINATEUR = { target: [177502.2, 6830399.7, 205], distance: 315, bearing: 143.3, pitch: -41.0 };
+// Sur ordinateur, la carte s'ouvre sur la Bretagne puis descend vers DEPART_ORDINATEUR.
+const BRETAGNE = { target: [231430, 6805630, 0], distance: 152440, bearing: 13.1, pitch: -74.3 };
+const DUREE_DESCENTE = 7000; // ms
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
 
@@ -305,6 +310,7 @@ const reglerFinesse = (finesse) => {
   QUALITY_SSE.ultra = ERREUR_ULTRA / finesse;
 };
 
+const DESCENTE = ORDINATEUR && !ELAGAGE && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let vue = VUES['3D'];
 let map;
 let suivi = null; // identifiant de watchPosition
@@ -740,8 +746,6 @@ function toucher(hit) {
 }
 
 // Arbres retirés par seb : ceux publiés dans arbres.json, puis ceux supprimés dans ce navigateur.
-// L'adresse avec ?arbres ouvre le mode de suppression, vu de haut.
-const ELAGAGE = new URLSearchParams(location.search).has('arbres');
 const CLE_ARBRES = 'arbres-supprimes';
 const selection = new Map(); // identifiant de l'arbre : [x, y] de son pied, en Lambert 93
 let lots = []; // suppressions de ce navigateur, une liste de [identifiant, x, y] par clic sur Supprimer
@@ -838,6 +842,33 @@ $('batiments').addEventListener('click', () => {
   afficherBatiments();
 });
 
+// Descente animée depuis la Bretagne ; un clic, la molette ou une touche mène tout de suite à l'arrivée.
+async function descendre() {
+  const chemin = await map.cameraPath(BRETAGNE, DEPART_ORDINATEUR);
+  const gestes = ['pointerdown', 'wheel', 'keydown'];
+  let fini = false;
+  const arriver = () => {
+    if (fini) return;
+    fini = true;
+    for (const g of gestes) removeEventListener(g, arriver, true);
+    map.jumpTo(DEPART_ORDINATEUR);
+  };
+  for (const g of gestes) addEventListener(g, arriver, { capture: true, passive: true });
+  // Laisse la Bretagne s'afficher avant de partir.
+  await Promise.race([new Promise((ok) => map.on('idle', ok)), new Promise((ok) => setTimeout(ok, 3500))]);
+  await new Promise((ok) => setTimeout(ok, 1000));
+  let debut = null;
+  const avancer = (t) => {
+    if (fini) return;
+    debut ??= t;
+    const part = (t - debut) / DUREE_DESCENTE;
+    if (part >= 1) return arriver();
+    map.jumpTo(chemin.at(part));
+    requestAnimationFrame(avancer);
+  };
+  requestAnimationFrame(avancer);
+}
+
 // Boutons et couleur des barres du téléphone selon la vue.
 function accorderPage() {
   $('vegetation').hidden = vue !== VUES['3D'];
@@ -894,7 +925,7 @@ try {
   map = await DouarMap.create({
     container: 'carte',
     accessKey: CLE,
-    ...(ELAGAGE ? DEPART_ELAGAGE : ORDINATEUR ? DEPART_ORDINATEUR : DEPART),
+    ...(ELAGAGE ? DEPART_ELAGAGE : DESCENTE ? BRETAGNE : ORDINATEUR ? DEPART_ORDINATEUR : DEPART),
     settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
     shaders: { terrain: vue.ombrage, vegetation: ARBRES_CLAIRS, post: ECLAT },
     keyboard: false,
@@ -941,6 +972,12 @@ try {
     montrerElagage();
   }
   $('commandes').hidden = false;
+  if (DESCENTE) {
+    descendre().catch((e) => {
+      console.error(e);
+      map.jumpTo(DEPART_ORDINATEUR);
+    });
+  }
 } catch (e) {
   console.error(e);
   bloquer(e instanceof UnsupportedError ? 'unsupported' : 'other');
