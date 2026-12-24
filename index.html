@@ -6,6 +6,7 @@
     <title>Carte LiDAR</title>
     <meta name="theme-color" content="#1f2d36" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Carte LiDAR" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icone.png" />
@@ -15,19 +16,17 @@
       * { box-sizing: border-box; }
       html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
       body {
-        display: flex;
-        flex-direction: column;
         font: 16px/1.35 system-ui, sans-serif;
         color: var(--encre);
-        background: #fff;
+        background: #d5d9dc;
       }
-      #vue { position: relative; flex: 1; min-height: 0; background: #d5d9dc; -webkit-user-select: none; user-select: none; }
+      #vue { position: fixed; inset: 0; background: #d5d9dc; -webkit-user-select: none; user-select: none; }
       #carte { position: absolute; inset: 0; touch-action: none; }
       #etat, #message { position: absolute; z-index: 6; margin: 0; }
       #etat {
         top: calc(env(safe-area-inset-top) + var(--marge));
         left: calc(env(safe-area-inset-left) + var(--marge));
-        max-width: calc(100% - 2 * var(--marge));
+        max-width: calc(100% - 4 * var(--marge) - 32px);
         padding: 8px 12px;
         border-radius: 8px;
         color: #fff;
@@ -46,7 +45,7 @@
         z-index: 5;
         left: calc(env(safe-area-inset-left) + var(--marge));
         right: calc(env(safe-area-inset-right) + var(--marge));
-        bottom: var(--marge);
+        bottom: max(env(safe-area-inset-bottom), var(--marge));
         display: flex;
         flex-wrap: wrap;
         justify-content: space-between;
@@ -109,17 +108,26 @@
       #chemins[aria-pressed='true'] { background: #00873c; }
       #vegetation[aria-pressed='true'] { background: #3f6b1f; }
       #cadastre[aria-pressed='true'] { background: var(--cadastre); }
-      footer {
-        padding: 6px var(--marge) calc(env(safe-area-inset-bottom) + 6px);
-        font-size: 0.7rem;
-        color: #55636c;
+      #sources {
+        position: absolute;
+        z-index: 5;
+        top: calc(env(safe-area-inset-top) + var(--marge));
+        right: calc(env(safe-area-inset-right) + var(--marge));
+        width: 32px;
+        min-height: 32px;
+        padding: 0;
+        border-radius: 50%;
+        font: italic 700 1rem Georgia, serif;
+        opacity: 0.75;
       }
+      #sources::after { content: ''; position: absolute; inset: -8px; }
     </style>
   </head>
   <body>
     <div id="vue">
       <div id="carte"></div>
       <div id="pastilles" aria-hidden="true"></div>
+      <button id="sources" type="button" aria-label="Sources des données">i</button>
       <p id="etat" role="status" hidden></p>
       <p id="message" role="alert" hidden></p>
       <div id="commandes" hidden>
@@ -135,7 +143,6 @@
         </div>
       </div>
     </div>
-    <footer>Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Licence Ouverte Etalab 2.0.<span id="source-cadastre" hidden> Cadastre : Parcellaire Express (PCI), IGN et DGFiP.</span></footer>
 
     <script type="module">
 import { DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toL93, toWgs84, zonageLabels } from './douar.js';
@@ -412,7 +419,6 @@ function afficherCadastre() {
 $('cadastre').addEventListener('click', () => {
   cadastre = !cadastre;
   $('cadastre').setAttribute('aria-pressed', String(cadastre));
-  $('source-cadastre').hidden = !cadastre;
   if (!cadastre) {
     if (demande) emprise = null;
     demande?.abort();
@@ -502,6 +508,17 @@ function toucher(hit) {
   touche = true;
   ficher(chemin.n ? `${chemin.n} : ${chemin.nom}` : chemin.nom);
 }
+
+// Mention exigée par la Licence Ouverte, ouverte et refermée par le bouton « i ».
+const SOURCES = 'Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Licence Ouverte Etalab 2.0. '
+  + 'Cadastre : Parcellaire Express (PCI), IGN et DGFiP.';
+$('sources').addEventListener('click', () => {
+  const ouverte = $('fiche').textContent === SOURCES;
+  choisir(null);
+  if (ouverte) return;
+  touche = true;
+  ficher(SOURCES);
+});
 
 $('chemins').addEventListener('click', () => {
   chemins = !chemins;
