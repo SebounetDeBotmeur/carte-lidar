@@ -78,6 +78,20 @@
       #choix { display: flex; border-radius: 10px; background: var(--encre); }
       #choix button[aria-pressed='true'] { color: var(--encre); background: #fff; border: 3px solid var(--encre); }
       #position[aria-pressed='true'] { background: var(--bleu); }
+      #pastilles { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+      #pastilles span {
+        position: absolute;
+        top: -12px;
+        left: -12px;
+        width: 24px;
+        height: 24px;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        font: 700 12px/20px system-ui, sans-serif;
+        text-align: center;
+        color: #fff;
+      }
+      #chemins[aria-pressed='true'] { background: #00873c; }
       #cadastre[aria-pressed='true'] { background: var(--cadastre); }
       footer {
         padding: 6px var(--marge) calc(env(safe-area-inset-bottom) + 6px);
@@ -89,12 +103,14 @@
   <body>
     <div id="vue">
       <div id="carte"></div>
+      <div id="pastilles" aria-hidden="true"></div>
       <p id="etat" role="status" hidden></p>
       <p id="message" role="alert" hidden></p>
       <div id="commandes" hidden>
         <p id="fiche" role="status" hidden></p>
         <div id="choix" role="group" aria-label="Vue de la carte"></div>
         <div id="droite">
+          <button id="chemins" type="button" aria-pressed="true">Chemins</button>
           <button id="cadastre" type="button" aria-pressed="false">Cadastre</button>
           <button id="position" type="button" aria-pressed="false">Ma position</button>
         </div>
@@ -103,7 +119,7 @@
     <footer>Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Licence Ouverte Etalab 2.0.<span id="source-cadastre" hidden> Cadastre : Parcellaire Express (PCI), IGN et DGFiP.</span></footer>
 
     <script type="module">
-import { DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toWgs84, zonageLabels } from './douar.js';
+import { DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toL93, toWgs84, zonageLabels } from './douar.js';
 
 const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
 const DEPART = { center: [-4.063, 48.3626], elevation: 220, distance: 560, bearing: 0 }; // Cannanot, Sizun
@@ -263,6 +279,7 @@ let cadastre = false;
 let emprise = null; // zone déjà chargée, en Lambert 93 : [xmin, ymin, xmax, ymax]
 let demande = null; // AbortController de la requête en cours
 let choisie = null; // identifiant de la parcelle touchée
+let touche = false; // une parcelle ou un chemin est décrit dans la fiche
 let etiquettes = [];
 let attente = 0;
 
@@ -274,6 +291,7 @@ const ficher = (texte) => {
 function choisir(parcelle) {
   if (choisie) map.removeFeatureState({ source: 'cadastre', id: choisie });
   choisie = parcelle?.id ?? null;
+  touche = !!parcelle;
   if (!parcelle) return ficher('');
   map.setFeatureState({ source: 'cadastre', id: choisie }, { choisie: true });
   const { section, numero, nom_com, contenance } = parcelle.properties;
@@ -286,13 +304,13 @@ async function chargerParcelles() {
   if (!cadastre || !sol) return;
   const distance = distanceSol();
   if (distance > DISTANCE_MAX_CADASTRE) {
-    if (!choisie) ficher('Zoomez pour voir les parcelles.');
+    if (!touche) ficher('Zoomez pour voir les parcelles.');
     return;
   }
   const [x, y] = sol;
   const rayon = Math.min(Math.max(distance * 0.8, 250), 1000);
   if (emprise && x - rayon >= emprise[0] && y - rayon >= emprise[1] && x + rayon <= emprise[2] && y + rayon <= emprise[3]) {
-    if (!choisie && !demande) ficher('');
+    if (!touche && !demande) ficher('');
     return;
   }
   const large = rayon * 1.6;
@@ -305,7 +323,7 @@ async function chargerParcelles() {
   demande?.abort();
   const courante = (demande = new AbortController());
   emprise = zone;
-  if (!choisie) ficher('Chargement des parcelles…');
+  if (!touche) ficher('Chargement des parcelles…');
   try {
     const params = new URLSearchParams({
       SERVICE: 'WFS', VERSION: '2.0.0', REQUEST: 'GetFeature',
@@ -320,7 +338,7 @@ async function chargerParcelles() {
     await montrerParcelles(parcelles);
     if (demande !== courante) return;
     demande = null;
-    if (!choisie) ficher(parcelles.features.length ? '' : 'Aucune parcelle ici.');
+    if (!touche) ficher(parcelles.features.length ? '' : 'Aucune parcelle ici.');
   } catch (e) {
     if (courante.signal.aborted) return;
     console.error(e);
@@ -337,7 +355,8 @@ async function montrerParcelles(parcelles) {
   if (source) {
     await source.setData(parcelles);
   } else {
-    const dessous = derniere ? 'precision' : undefined; // ma position reste au-dessus
+    // Les chemins et ma position restent au-dessus.
+    const dessous = ['chemins-bord', 'precision'].find((id) => map.getLayer(id));
     map.addSource('cadastre', { type: 'geojson', data: parcelles, promoteId: 'idu' });
     map.addLayer({
       id: 'parcelles-fond', type: 'fill', source: 'cadastre', drape: 'ground',
@@ -373,6 +392,74 @@ $('cadastre').addEventListener('click', () => {
   }
   afficherCadastre();
   chargerParcelles();
+});
+
+// Chemins relevés par seb, calés sur le cadastre : lignes, et points pour les pastilles numérotées.
+const DISTANCE_MAX_PASTILLES = 900; // mètres ; au-delà, elles se chevauchent
+let chemins = true;
+let pastilles = [];
+
+async function chargerChemins() {
+  const reponse = await fetch('chemins.geojson');
+  if (!reponse.ok) throw new Error(`Chemins : ${reponse.status}`);
+  const { features } = await reponse.json();
+  const lignes = features.filter((f) => f.geometry.type !== 'Point');
+  const dessous = map.getLayer('precision') ? 'precision' : undefined;
+  map.addSource('chemins', { type: 'geojson', data: { type: 'FeatureCollection', features: lignes } });
+  map.addLayer({
+    id: 'chemins-bord', type: 'line', source: 'chemins', drape: 'ground', interactive: false,
+    paint: { 'line-color': '#ffffff', 'line-width': 7 },
+  }, dessous);
+  map.addLayer({
+    id: 'chemins', type: 'line', source: 'chemins', drape: 'ground',
+    paint: { 'line-color': ['get', 'couleur'], 'line-width': 4 },
+  }, dessous);
+  pastilles = features.filter((f) => f.geometry.type === 'Point').map((f) => {
+    const element = document.createElement('span');
+    element.textContent = f.properties.n;
+    element.style.background = f.properties.couleur;
+    element.hidden = true;
+    $('pastilles').append(element);
+    return { element, properties: f.properties, sol: toL93(...f.geometry.coordinates), ecran: null };
+  });
+  afficherChemins();
+}
+
+function placerPastilles() {
+  const visibles = chemins && distanceSol() < DISTANCE_MAX_PASTILLES;
+  for (const p of pastilles) {
+    const [x, y] = p.sol;
+    p.z = map.groundHeight(x, y) ?? p.z;
+    p.ecran = visibles && p.z !== undefined ? map.project([x, y, p.z]) : null;
+    p.element.hidden = !p.ecran;
+    if (p.ecran) p.element.style.transform = `translate(${p.ecran[0]}px, ${p.ecran[1]}px)`;
+  }
+}
+
+function afficherChemins() {
+  for (const id of ['chemins-bord', 'chemins']) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', chemins ? 'visible' : 'none');
+  }
+  placerPastilles();
+}
+
+const cheminTouche = (hit) =>
+  pastilles.find((p) => p.ecran && Math.hypot(p.ecran[0] - hit.sx, p.ecran[1] - hit.sy) < 18)?.properties
+  ?? hit.geojsonFeatures.find((f) => f.layer === 'chemins')?.properties;
+
+function toucher(hit) {
+  const chemin = hit && chemins && cheminTouche(hit);
+  choisir(!chemin && cadastre ? hit?.geojsonFeatures.find((f) => f.layer === 'parcelles-fond') : null);
+  if (!chemin) return;
+  touche = true;
+  ficher(`${chemin.n} : ${chemin.nom}`);
+}
+
+$('chemins').addEventListener('click', () => {
+  chemins = !chemins;
+  $('chemins').setAttribute('aria-pressed', String(chemins));
+  if (!choisie) choisir(null);
+  afficherChemins();
 });
 
 function changerVue(nouvelle) {
@@ -435,8 +522,11 @@ try {
     }, 500);
   });
   map.on('idle', chargerParcelles);
-  map.on('click', (hit) => {
-    if (cadastre) choisir(hit?.geojsonFeatures.find((f) => f.layer === 'parcelles-fond'));
+  map.on('click', toucher);
+  map.on('render', placerPastilles);
+  chargerChemins().catch((e) => {
+    console.error(e);
+    ficher("Les chemins n'ont pas pu être chargés. Rouvrez la carte.");
   });
   $('commandes').hidden = false;
 } catch (e) {
