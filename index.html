@@ -176,11 +176,14 @@ const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
 const ELAGAGE = new URLSearchParams(location.search).has('arbres');
 // Vues d'ouverture choisies par seb, d'après ses captures (Cannanot, Sizun) : point regardé en Lambert 93 et altitude IGN69.
 // Ordinateur : souris ou pavé tactile, et fenêtre plus large que haute.
-const DEPART = { target: [177539.8, 6830431.2, 205], distance: 997, bearing: 177, pitch: -88.7 };
+const DEPART_TELEPHONE = { target: [177390.5, 6830565.3, 200], distance: 931, bearing: 137.7, pitch: -23.5 };
 const ORDINATEUR = matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth > innerHeight;
 const DEPART_ORDINATEUR = { target: [177502.2, 6830399.7, 205], distance: 315, bearing: 143.3, pitch: -41.0 };
-// Sur ordinateur, la carte s'ouvre sur la Bretagne puis descend vers DEPART_ORDINATEUR.
-const BRETAGNE = { target: [231430, 6805630, 0], distance: 152440, bearing: 13.1, pitch: -74.3 };
+// La carte s'ouvre sur la Bretagne puis descend vers DEPART ; `photos` : niveaux de la photo aérienne à attendre avant.
+const DEPART = ORDINATEUR ? DEPART_ORDINATEUR : DEPART_TELEPHONE;
+const BRETAGNE = ORDINATEUR
+  ? { vue: { target: [231430, 6805630, 0], distance: 152440, bearing: 13.1, pitch: -74.3 }, photos: [5, 6, 7] }
+  : { vue: { target: [255000, 6720500, 0], distance: 742000, bearing: 6.9, pitch: -85.2 }, photos: [6, 7, 8] };
 const DUREE_DESCENTE = 7000; // ms
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
@@ -310,7 +313,7 @@ const reglerFinesse = (finesse) => {
   QUALITY_SSE.ultra = ERREUR_ULTRA / finesse;
 };
 
-const DESCENTE = ORDINATEUR && !ELAGAGE && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DESCENTE = !ELAGAGE && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let enDescente = DESCENTE;
 if (DESCENTE) $('carte').style.opacity = 0;
 let vue = VUES['3D'];
@@ -864,7 +867,7 @@ async function descendre() {
   const { ortho } = map;
   const utile = ortho.needed.bind(ortho);
   ortho.needed = (i) => utile(i) && ortho.levels[i].extent > ortho.height / 4;
-  const chemin = await map.cameraPath(BRETAGNE, DEPART_ORDINATEUR);
+  const chemin = await map.cameraPath(BRETAGNE.vue, DEPART);
   const gestes = ['pointerdown', 'wheel', 'keydown'];
   let fini = false;
   const arriver = () => {
@@ -874,12 +877,12 @@ async function descendre() {
     delete ortho.needed;
     enDescente = false;
     $('carte').style.opacity = '';
-    map.jumpTo(DEPART_ORDINATEUR);
+    map.jumpTo(DEPART);
   };
   for (const g of gestes) addEventListener(g, arriver, { capture: true, passive: true });
   // La Bretagne apparaît une fois sa photo aérienne chargée, puis la descente commence.
   const limite = performance.now() + 9000;
-  while (!fini && performance.now() < limite && ![5, 6, 7].every((i) => ortho.levels[i].center)) await attendre(100);
+  while (!fini && performance.now() < limite && !BRETAGNE.photos.every((i) => ortho.levels[i].center)) await attendre(100);
   await attendre(400); // le temps que la photo remplace les couleurs du relief
   $('carte').style.opacity = '';
   await attendre(1800);
@@ -949,7 +952,7 @@ try {
   map = await DouarMap.create({
     container: 'carte',
     accessKey: CLE,
-    ...(ELAGAGE ? DEPART_ELAGAGE : DESCENTE ? BRETAGNE : ORDINATEUR ? DEPART_ORDINATEUR : DEPART),
+    ...(ELAGAGE ? DEPART_ELAGAGE : DESCENTE ? BRETAGNE.vue : DEPART),
     settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
     shaders: { terrain: vue.ombrage, vegetation: ARBRES_CLAIRS, post: ECLAT },
     keyboard: false,
@@ -1001,7 +1004,7 @@ try {
       console.error(e);
       enDescente = false;
       $('carte').style.opacity = '';
-      map.jumpTo(DEPART_ORDINATEUR);
+      map.jumpTo(DEPART);
     });
   }
 } catch (e) {
