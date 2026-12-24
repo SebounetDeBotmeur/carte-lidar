@@ -202,6 +202,40 @@ fn surface(s: Surface) -> vec3f {
   return clamp(c * pow(l, 0.7) * 1.05 / l, vec3f(0.0), vec3f(1.0));
 }`;
 
+// Toute l'image : couleurs plus électriques, bâtiments de l'IGN éclaircis, et une lueur autour de chaque bâtiment.
+// Les modèles 3D ne passent pas par ce shader : leurs couleurs sont ravivées dans les fichiers .glb.
+// Un modèle se reconnaît à sa classe 0 ; les rochers (centre en Lambert 93, rayon) n'ont pas de lueur.
+const ECLAT = `
+const ROCHERS = array<vec3f, 4>(vec3f(177533.1, 6830380.8, 16.0), vec3f(177383.0, 6830389.5, 18.0), vec3f(177604.8, 6830178.0, 19.0), vec3f(177472.0, 6830159.0, 33.0));
+fn rocher(sol: vec2f) -> bool {
+  for (var i = 0; i < 4; i++) {
+    let e = (sol - ROCHERS[i].xy) / 1024.0;
+    if (length((e - round(e)) * 1024.0) < ROCHERS[i].z) { return true; }
+  }
+  return false;
+}
+fn bati(q: vec2f) -> bool {
+  let k = sceneKind(q);
+  return k == 6u || (k == 0u && sceneDepth(q) > 0.0);
+}
+fn post(p: Pixel) -> vec3f {
+  if (p.depth == 0.0) { return p.color; }
+  let l = dot(p.color, vec3f(0.299, 0.587, 0.114));
+  let vif = max(p.color.r, max(p.color.g, p.color.b)) - min(p.color.r, min(p.color.g, p.color.b));
+  var c = max(vec3f(l) + (p.color - l) * (1.75 - 0.5 * vif), vec3f(0.0));
+  if (p.kind == 6u) {
+    c = pow(c, vec3f(0.68)) * 1.12 + vec3f(0.05, 0.04, 0.02);
+  } else if (p.depth < 1200.0 && !rocher(p.world.xy)) {
+    var lueur = 0.0;
+    for (var i = 0; i < 12; i++) {
+      let a = f32(i) * 2.4;
+      if (bati(p.pixel + vec2f(cos(a), sin(a)) * (2.0 + f32(i)))) { lueur += 1.0 - f32(i) / 14.0; }
+    }
+    c += vec3f(1.0, 0.86, 0.55) * 0.05 * lueur;
+  }
+  return min(c, vec3f(1.0));
+}`;
+
 const VUES = {
   LiDAR: {
     pitch: -89,
@@ -510,16 +544,16 @@ async function chargerLimite() {
 const SUPPRIMES = ['BATIMENT0000000023504533']; // B7 : bâtiment de l'IGN retiré à la demande de seb
 // Éléments du décor en 3D, sans étiquette : les gros rochers de schiste (près de B3, parcelle AK 68, parcelle AO 8, Roch Glazik au-dessus du moulin à rodet).
 const DECOR = [{
-  id: 'rocher', modele: 'rocher.glb?v=2', position: [177533.1, 6830380.8, 205], cap: 180,
+  id: 'rocher', modele: 'rocher.glb?v=3', position: [177533.1, 6830380.8, 205], cap: 180,
   arbres: ['355/1660/198', '355/1660/177', '355/1660/204', '355/1660/193'],
 }, {
-  id: 'rocher-ak68', modele: 'rocher-ak68.glb?v=2', position: [177383, 6830389.5, 212], cap: 180,
+  id: 'rocher-ak68', modele: 'rocher-ak68.glb?v=3', position: [177383, 6830389.5, 212], cap: 180,
   arbres: ['354/1660/259', '354/1660/244', '354/1660/271'],
 }, {
-  id: 'rocher-ao8', modele: 'rocher-ao8.glb?v=2', position: [177604.8, 6830178, 230], cap: 180,
+  id: 'rocher-ao8', modele: 'rocher-ao8.glb?v=3', position: [177604.8, 6830178, 230], cap: 180,
   arbres: ['355/1660/553', '355/1660/572', '355/1660/542', '355/1660/526', '355/1660/573'],
 }, {
-  id: 'roch-glazik', modele: 'roch-glazik.glb?v=1', position: [177472, 6830159, 225], cap: 180,
+  id: 'roch-glazik', modele: 'roch-glazik.glb?v=2', position: [177472, 6830159, 225], cap: 180,
   arbres: ['354/1660/610', '354/1660/597', '354/1660/628', '354/1660/620', '354/1660/622', '354/1660/629'],
 }];
 // Lieux-dits : leur nom reste affiché dans les deux vues.
@@ -853,7 +887,7 @@ try {
     ...DEPART,
     ...(ELAGAGE && { bearing: 0, pitch: -89 }),
     settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
-    shaders: { terrain: vue.ombrage, vegetation: ARBRES_CLAIRS },
+    shaders: { terrain: vue.ombrage, vegetation: ARBRES_CLAIRS, post: ECLAT },
     keyboard: false,
   });
   map.on('error', (e) => bloquer(e.code));
