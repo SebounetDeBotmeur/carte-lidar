@@ -59,6 +59,12 @@
       #gauche, #droite { display: flex; flex-direction: column; gap: 8px; }
       #fiche {
         flex-basis: 100%;
+        overflow-wrap: anywhere;
+        max-height: 40vh;
+        overflow: auto;
+        pointer-events: auto;
+        -webkit-user-select: text;
+        user-select: text;
         margin: 0;
         padding: 10px 14px;
         border-radius: 10px;
@@ -115,6 +121,9 @@
       #chemins[aria-pressed='true'] { background: #00873c; }
       #vegetation[aria-pressed='true'] { background: #3f6b1f; }
       #cadastre[aria-pressed='true'] { background: var(--cadastre); }
+      #elagage { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+      #supprimer { background: #b3261e; }
+      #elagage button:disabled { opacity: 0.45; }
       #sources {
         position: absolute;
         z-index: 5;
@@ -141,6 +150,11 @@
       <p id="message" role="alert" hidden></p>
       <div id="commandes" hidden>
         <p id="fiche" role="status" hidden></p>
+        <div id="elagage" hidden>
+          <button id="supprimer" type="button" disabled>Supprimer</button>
+          <button id="retablir" type="button" disabled>Annuler la dernière suppression</button>
+          <button id="copier" type="button" disabled>Copier la liste</button>
+        </div>
         <div id="gauche">
           <button id="vegetation" type="button" aria-pressed="true" hidden>Végétation</button>
           <div id="choix" role="group" aria-label="Vue de la carte"></div>
@@ -681,13 +695,87 @@ function toucher(hit) {
   ficher(decrire(objet));
 }
 
+// Arbres retirés par seb : ceux publiés dans arbres.json, puis ceux supprimés dans ce navigateur.
+// L'adresse avec ?arbres ouvre le mode de suppression, vu de haut.
+const ELAGAGE = new URLSearchParams(location.search).has('arbres');
+const CLE_ARBRES = 'arbres-supprimes';
+const selection = new Map(); // identifiant de l'arbre : [x, y] de son pied, en Lambert 93
+let lots = []; // suppressions de ce navigateur, une liste de [identifiant, x, y] par clic sur Supprimer
+try {
+  lots = JSON.parse(localStorage.getItem(CLE_ARBRES)) ?? [];
+} catch (e) {
+  console.error(e);
+}
+
+const cacherArbre = (id, hidden) => map.setFeatureState('vegetation', id, { hidden });
+const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+
+async function chargerArbres() {
+  for (const [id] of lots.flat()) cacherArbre(id, true);
+  const reponse = await fetch('arbres.json');
+  if (!reponse.ok) throw new Error(`Arbres : ${reponse.status}`);
+  for (const [id] of await reponse.json()) cacherArbre(id, true);
+}
+
+function montrerElagage(texte) {
+  const retires = lots.flat().length;
+  ficher(texte ?? (selection.size
+    ? `${pluriel(selection.size, 'arbre')} à supprimer. Recliquez sur un arbre pour le garder.`
+    : `Cliquez sur les arbres à retirer.${retires ? ` Déjà ${pluriel(retires, 'supprimé')}.` : ''}`));
+  $('supprimer').disabled = !selection.size;
+  $('supprimer').textContent = selection.size ? `Supprimer (${selection.size})` : 'Supprimer';
+  $('retablir').disabled = $('copier').disabled = !lots.length;
+}
+
+function choisirArbre(hit) {
+  const arbre = hit?.features?.find((f) => f.layer === 'vegetation');
+  if (!arbre) return;
+  const garde = selection.delete(arbre.id);
+  if (!garde) selection.set(arbre.id, arbre.properties.position.slice(0, 2).map((v) => Math.round(v * 10) / 10));
+  map.setFeatureState('vegetation', arbre.id, { highlight: !garde });
+  montrerElagage();
+}
+
+function garderLots() {
+  try {
+    localStorage.setItem(CLE_ARBRES, JSON.stringify(lots));
+    montrerElagage();
+  } catch (e) {
+    console.error(e);
+    montrerElagage("Ce navigateur n'a pas pu enregistrer les suppressions. Copiez la liste avant de fermer.");
+  }
+}
+
+$('supprimer').addEventListener('click', () => {
+  lots.push([...selection].map(([id, pied]) => [id, ...pied]));
+  for (const id of selection.keys()) map.setFeatureState('vegetation', id, { highlight: false, hidden: true });
+  selection.clear();
+  garderLots();
+});
+
+$('retablir').addEventListener('click', () => {
+  for (const [id] of lots.pop() ?? []) cacherArbre(id, false);
+  garderLots();
+});
+
+$('copier').addEventListener('click', async () => {
+  const liste = JSON.stringify(lots.flat());
+  try {
+    await navigator.clipboard.writeText(`Arbres à supprimer : ${liste}`);
+    montrerElagage('Liste copiée. Collez-la dans la conversation avec Claude.');
+  } catch (e) {
+    console.error(e);
+    montrerElagage(`Copiez cette liste : ${liste}`);
+  }
+});
+
 // Mention exigée par la Licence Ouverte, ouverte et refermée par le bouton « i ».
 const SOURCES = 'Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Licence Ouverte Etalab 2.0. '
   + 'Cadastre : Parcellaire Express (PCI), IGN et DGFiP.';
 $('sources').addEventListener('click', () => {
   const ouverte = $('fiche').textContent === SOURCES;
   choisir(null);
-  if (ouverte) return;
+  if (ouverte) return ELAGAGE && montrerElagage();
   touche = true;
   ficher(SOURCES);
 });
@@ -763,7 +851,8 @@ try {
     container: 'carte',
     accessKey: CLE,
     ...DEPART,
-    settings: vue.settings,
+    ...(ELAGAGE && { bearing: 0, pitch: -89 }),
+    settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
     shaders: { terrain: vue.ombrage, vegetation: ARBRES_CLAIRS },
     keyboard: false,
   });
@@ -788,7 +877,7 @@ try {
     doigt.sx = e.offsetX;
     doigt.sy = e.offsetY;
   }, true);
-  map.on('click', toucher);
+  map.on('click', ELAGAGE ? choisirArbre : toucher);
   map.on('render', placerPastilles);
   chargerLimite().catch((e) => {
     console.error(e);
@@ -802,6 +891,12 @@ try {
     console.error(e);
     ficher("Les chemins n'ont pas pu être chargés. Rouvrez la carte.");
   });
+  chargerArbres().catch((e) => console.error(e));
+  if (ELAGAGE) {
+    $('gauche').hidden = $('droite').hidden = true;
+    $('elagage').hidden = false;
+    montrerElagage();
+  }
   $('commandes').hidden = false;
 } catch (e) {
   console.error(e);
