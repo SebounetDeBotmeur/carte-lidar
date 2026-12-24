@@ -468,6 +468,7 @@ let chemins = true;
 let batiments = true;
 let emprises = []; // polygones des bâtiments
 const pastilles = [];
+const doigt = { sx: -1, sy: -1 }; // dernier toucher, en pixels de la carte
 const modeles = []; // bâtiments personnalisés, visibles en 3D seulement
 
 // Limite de propriété : toujours affichée, dans les deux vues, et aussi par-dessus les arbres.
@@ -589,14 +590,33 @@ function afficherBatiments() {
   placerPastilles();
 }
 
+// Le modèle dessiné sous un pixel : à moins de 8 m, à l'écran, de l'axe du bâtiment.
+function modeleTouche(sx, sy) {
+  if (!batiments || vue !== VUES['3D']) return null;
+  return emprises.map((f) => f.properties).find(({ modele, position, repere }) => {
+    if (!modele) return false;
+    const [x, y, z] = position;
+    const pied = map.project([x, y, z]);
+    const haut = map.project([x, y, z + repere]);
+    if (!pied || !haut) return false;
+    const rayon = (8 / distanceSol()) * (map.canvas.clientHeight / 2 / Math.tan((25 * Math.PI) / 180)); // champ de 50°
+    const [dx, dy] = [haut[0] - pied[0], haut[1] - pied[1]];
+    const t = Math.min(1, Math.max(0, ((sx - pied[0]) * dx + (sy - pied[1]) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(sx - pied[0] - t * dx, sy - pied[1] - t * dy) < rayon;
+  }) ?? null;
+}
+
 // Ce qui est sous le doigt : la pastille la plus proche, puis un bâtiment, puis un chemin ou l'eau.
+// Sur un modèle 3D, la carte ne rend aucun `hit` : on se sert alors de la position du doigt.
 function objetTouche(hit) {
+  const { sx, sy } = hit ?? doigt;
   const [pastille] = pastilles
     .filter((p) => p.ecran)
-    .map((p) => ({ p, d: Math.hypot(p.ecran[0] - hit.sx, p.ecran[1] - hit.sy) }))
+    .map((p) => ({ p, d: Math.hypot(p.ecran[0] - sx, p.ecran[1] - sy) }))
     .filter(({ d }) => d < 18)
     .sort((a, b) => a.d - b.d);
   if (pastille) return pastille.p.properties;
+  if (!hit) return modeleTouche(sx, sy);
   const entite = (...couches) => hit.geojsonFeatures.find((f) => couches.includes(f.layer))?.properties;
   const enVolume = hit.feature?.layer === 'buildings' && emprises.find((f) => f.properties.ign === hit.feature.id);
   return (batiments && (enVolume?.properties ?? entite('batiments-fond')))
@@ -615,7 +635,7 @@ function decrire({ n, numero, nom, surface, hauteur }) {
 }
 
 function toucher(hit) {
-  const objet = hit && objetTouche(hit);
+  const objet = objetTouche(hit);
   choisir(!objet && cadastre ? hit?.geojsonFeatures.find((f) => f.layer === 'parcelles-fond') : null);
   if (!objet) return;
   touche = true;
@@ -725,6 +745,10 @@ try {
     }, 500);
   });
   map.on('idle', chargerParcelles);
+  map.canvas.addEventListener('pointerup', (e) => {
+    doigt.sx = e.offsetX;
+    doigt.sy = e.offsetY;
+  }, true);
   map.on('click', toucher);
   map.on('render', placerPastilles);
   chargerLimite().catch((e) => {
