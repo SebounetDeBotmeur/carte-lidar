@@ -868,6 +868,7 @@ async function descendre() {
   // La Bretagne apparaît une fois sa photo aérienne chargée, puis la descente commence.
   const limite = performance.now() + 9000;
   while (!fini && performance.now() < limite && ![5, 6, 7].every((i) => ortho.levels[i].center)) await attendre(100);
+  await attendre(400); // le temps que la photo remplace les couleurs du relief
   $('carte').style.opacity = '';
   await attendre(1800);
   let debut = null;
