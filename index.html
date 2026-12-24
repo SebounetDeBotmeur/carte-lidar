@@ -185,6 +185,7 @@ const BRETAGNE = ORDINATEUR
   ? { vue: { target: [231430, 6805630, 0], distance: 152440, bearing: 13.1, pitch: -74.3 }, photos: [5, 6, 7] }
   : { vue: { target: [255000, 6720500, 0], distance: 742000, bearing: 6.9, pitch: -85.2 }, photos: [6, 7, 8] };
 const DUREE_DESCENTE = 7000; // ms
+const DUREE_POUSSE = 5000; // ms, les arbres apparaissent et grandissent après la descente
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
 
@@ -280,7 +281,8 @@ const VUES = {
     fond: '#8e9279',
     ombrage: SOL_CLAIR,
     finesse: 1,
-    settings: { ...DEFAULT_SETTINGS, ...PRESETS.lod1, orthoVivid: 0.5 },
+    // waterIntermittent masque le bassin de l'IGN, aux bords déformés par le relief : la piscine de DECOR le remplace.
+    settings: { ...DEFAULT_SETTINGS, ...PRESETS.lod1, orthoVivid: 0.5, waterIntermittent: false },
   },
 };
 
@@ -562,7 +564,7 @@ async function chargerLimite() {
 }
 
 const SUPPRIMES = ['BATIMENT0000000280446045', 'BATIMENT0000000023504533']; // B3 et B7 : bâtiments de l'IGN retirés à la demande de seb
-// Éléments du décor en 3D, sans étiquette : les gros rochers de schiste (près du grand hangar, parcelle AK 68, parcelle AO 8, Roch Glazik au-dessus du moulin à rodet).
+// Éléments du décor en 3D, sans étiquette : les gros rochers de schiste (près du grand hangar, parcelle AK 68, parcelle AO 8, Roch Glazik au-dessus du moulin à rodet), et la piscine.
 const DECOR = [{
   id: 'rocher', modele: 'rocher.glb?v=3', position: [177533.1, 6830380.8, 205], cap: 180,
   arbres: ['355/1660/198', '355/1660/177', '355/1660/204', '355/1660/193'],
@@ -575,6 +577,8 @@ const DECOR = [{
 }, {
   id: 'roch-glazik', modele: 'roch-glazik.glb?v=2', position: [177472, 6830159, 225], cap: 180,
   arbres: ['354/1660/610', '354/1660/597', '354/1660/628', '354/1660/620', '354/1660/622', '354/1660/629'],
+}, {
+  id: 'piscine', modele: 'piscine.glb?v=1', position: [177451.55, 6830401.36, 183.3], cap: 5.3, arbres: [],
 }];
 // Lieux-dits : leur nom reste affiché dans les deux vues.
 const LIEUX = [{
@@ -849,8 +853,27 @@ $('batiments').addEventListener('click', () => {
 
 const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
+// Végétation progressive, à la demande de seb : `part` va de 0 (aucun arbre) à 1 (tous, à leur taille).
+function reglerPousse(part) {
+  const p = part * part * (3 - 2 * part);
+  map.set({ treeDensity: Math.min(1, p * 1.5), treeScale: 0.25 + 0.75 * p });
+}
+
+async function pousser() {
+  await map.whenIdle(2500); // les arbres sont chargés avant de pousser
+  let debut = null;
+  const avancer = (t) => {
+    debut ??= t;
+    const part = Math.min(1, (t - debut) / DUREE_POUSSE);
+    reglerPousse(part);
+    if (part < 1) requestAnimationFrame(avancer);
+  };
+  requestAnimationFrame(avancer);
+}
+
 // Descente animée depuis la Bretagne ; un clic, la molette ou une touche mène tout de suite à l'arrivée.
 async function descendre() {
+  reglerPousse(0);
   // Vu de haut, la carte chargerait d'abord les photos de détail, invisibles : on les garde pour la fin de la descente.
   const { ortho } = map;
   const utile = ortho.needed.bind(ortho);
@@ -866,6 +889,7 @@ async function descendre() {
     enDescente = false;
     $('carte').style.opacity = '';
     map.jumpTo(DEPART);
+    pousser();
   };
   for (const g of gestes) addEventListener(g, arriver, { capture: true, passive: true });
   // La Bretagne apparaît une fois sa photo aérienne chargée, puis la descente commence.
@@ -991,6 +1015,7 @@ try {
       console.error(e);
       enDescente = false;
       $('carte').style.opacity = '';
+      reglerPousse(1);
       map.jumpTo(DEPART);
     });
   }
