@@ -252,8 +252,10 @@ const VUES = {
     settings: {
       ...DEFAULT_SETTINGS,
       ...PRESETS.lod1,
-      buildings: 'hidden',
       vegetation: 'hidden',
+      buildingColors: 'custom', // les bâtiments restent en volume sur le relief gris, à la demande de seb
+      buildingRoofColor: '#7c8799',
+      buildingWallColor: '#ead9b0',
       roads: 'hidden',
       water: 'hidden',
       colorMode: 'shaded',
@@ -524,7 +526,7 @@ let batiments = false; // éteints à l'ouverture, comme sur les captures de seb
 let emprises = []; // polygones des bâtiments
 const pastilles = [];
 const doigt = { sx: -1, sy: -1 }; // dernier toucher, en pixels de la carte
-const modeles = []; // bâtiments personnalisés, visibles en 3D seulement
+const modeles = []; // bâtiments personnalisés et rochers posés sur la carte, avec leur règle d'affichage
 
 // Limite de propriété : un néon fuchsia posé au sol, sous les arbres, toujours allumé dans les deux vues.
 // Du halo le plus large au cœur du tube : [couche, couleur, largeur en pixels, opacité].
@@ -624,12 +626,14 @@ async function chargerBatiments() {
 }
 
 // Bâtiment personnalisé : son modèle 3D remplace le volume de l'IGN et les arbres qui le traversent.
-async function poserModele({ id, ign, arbres = [], modele, position, cap }) {
+async function poserModele(objet3D) {
+  const { id, ign, arbres = [], modele, position, cap } = objet3D;
+  const visible = () => vue === VUES['3D'] || !DECOR.includes(objet3D); // les rochers cacheraient le relief LiDAR
   const objet = await map.addModel(`batiment-${id}`, {
-    url: modele, position, bearing: cap, visible: vue === VUES['3D'],
+    url: modele, position, bearing: cap, visible: visible(),
   });
-  modeles.push(objet);
-  objet.setVisible(vue === VUES['3D']); // la vue a pu changer pendant le chargement
+  modeles.push({ objet, visible });
+  objet.setVisible(visible()); // la vue a pu changer pendant le chargement
   if (ign) map.setFeatureState('buildings', ign, { hidden: true });
   for (const arbre of arbres) map.setFeatureState('vegetation', arbre, { hidden: true });
 }
@@ -658,12 +662,11 @@ function ajouterPastilles(features, visible) {
 
 function placerPastilles() {
   const proche = distanceSol() < DISTANCE_MAX_PASTILLES;
-  const toits = vue === VUES['3D']; // en 3D, le numéro se pose sur le toit
   for (const p of pastilles) {
     const [x, y] = p.sol;
     p.z = map.groundHeight(x, y) ?? p.z;
     p.ecran = proche && p.visible() && p.z !== undefined
-      ? map.project([x, y, p.z + (toits ? p.hauteur : 0)])
+      ? map.project([x, y, p.z + p.hauteur])
       : null;
     p.element.hidden = !p.ecran;
     if (p.ecran) p.element.style.transform = `translate(${p.ecran[0]}px, ${p.ecran[1]}px)${p.centree ? ' translate(-50%, -50%)' : ''}`;
@@ -686,7 +689,7 @@ function afficherBatiments() {
 
 // Le modèle dessiné sous un pixel : à moins de 8 m, à l'écran, de l'axe du bâtiment.
 function modeleTouche(sx, sy) {
-  if (!batiments || vue !== VUES['3D']) return null;
+  if (!batiments) return null;
   return emprises.map((f) => f.properties).find(({ modele, position, repere }) => {
     if (!modele) return false;
     const [x, y, z] = position;
@@ -851,7 +854,7 @@ function changerVue(nouvelle) {
   map.set(vue.settings);
   map.setShader('terrain', vue.ombrage);
   accorderPage();
-  for (const m of modeles) m.setVisible(vue === VUES['3D']);
+  for (const m of modeles) m.objet.setVisible(m.visible());
   if (sol) map.flyTo({ target: sol, distance, bearing: (heading * 180) / Math.PI, pitch: vue.pitch, duration: 900 });
 }
 
