@@ -506,13 +506,13 @@ async function chargerChemins() {
     id: 'chemins-fond', type: 'fill', source: 'chemins', drape: 'ground', // les plans d'eau
     paint: { 'fill-color': ['get', 'couleur'], 'fill-opacity': 0.75 },
   }, dessous);
-  const eau = ['has', 'largeur']; // l'eau garde une largeur en pixels, les chemins ont leur vraie largeur au sol
+  const eau = ['!', ['has', 'metres']]; // l'eau garde une largeur en pixels, les chemins ont leur vraie largeur au sol
   const chemin = ['has', 'metres'];
   const tracer = (id, filter, paint, interactive = false) => map.addLayer({
     id, type: 'line', source: 'chemins', drape: 'ground', interactive, filter, paint,
   }, dessous);
-  tracer('eau-bord', eau, { 'line-color': '#ffffff', 'line-width': ['+', ['get', 'largeur'], 3] });
-  tracer('eau', eau, { 'line-color': ['get', 'couleur'], 'line-width': ['get', 'largeur'] }, true);
+  tracer('eau-bord', eau, { 'line-color': '#ffffff', 'line-width': ['+', ['coalesce', ['get', 'largeur'], 4], 3] });
+  tracer('eau', eau, { 'line-color': ['get', 'couleur'], 'line-width': ['coalesce', ['get', 'largeur'], 4] }, true);
   // Bande presque invisible, plus large que le chemin : de loin, il reste facile à toucher.
   tracer('chemins-prise', chemin, { 'line-color': ['get', 'couleur'], 'line-width': 16, 'line-opacity': 0.01 }, true);
   tracer('chemins-bord', chemin, { 'line-color': '#ffffff', 'line-width': ['+', ['get', 'metres'], 0.5], 'line-width-unit': 'meters' });
