@@ -91,17 +91,19 @@
         text-align: center;
         color: #fff;
       }
-      #pastilles .moulin { top: -16px; left: -16px; width: 32px; height: 32px; }
-      #pastilles .moulin svg { display: block; width: 28px; height: 28px; }
-      #pastilles .moulin b {
+      #pastilles .lieu { top: -16px; left: -16px; width: 32px; height: 32px; }
+      #pastilles .lieu svg { display: block; width: 28px; height: 28px; }
+      #pastilles .lieu b {
         position: absolute;
         left: 34px;
         top: 4px;
         white-space: nowrap;
         font-size: 13px;
-        color: #5a281e;
+        color: var(--couleur);
         text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
       }
+      #pastilles .texte { top: -12px; left: 0; width: 0; height: 0; border: 0; }
+      #pastilles .texte b { left: auto; right: 8px; }
       #chemins[aria-pressed='true'] { background: #00873c; }
       #vegetation[aria-pressed='true'] { background: #3f6b1f; }
       #cadastre[aria-pressed='true'] { background: var(--cadastre); }
@@ -421,11 +423,18 @@ $('cadastre').addEventListener('click', () => {
 
 // Chemins relevés par seb, calés sur le cadastre : lignes, et points pour les pastilles numérotées.
 const DISTANCE_MAX_PASTILLES = 900; // mètres ; au-delà, elles se chevauchent
-const ICONE_MOULIN = `
+const ICONES = {
+  moulin: `
 <svg viewBox="0 0 28 28" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
   <path d="M11.5 13 10 23h8l-1.5-10z" fill="#fff"/>
   <path d="m14 11-7-7m7 7 7-7m-7 7-7 7m7-7 7 7" stroke-width="2.6"/>
-</svg>`;
+</svg>`,
+  source: `
+<svg viewBox="0 0 28 28" fill="#fff">
+  <path d="M14 4.5c4 5.3 6.5 8.6 6.5 12a6.5 6.5 0 0 1-13 0c0-3.4 2.5-6.7 6.5-12z"/>
+</svg>`,
+  texte: '', // un nom seul, écrit à côté du tracé
+};
 let chemins = true;
 let pastilles = [];
 
@@ -446,9 +455,10 @@ async function chargerChemins() {
   }, dessous);
   pastilles = features.filter((f) => f.geometry.type === 'Point').map((f) => {
     const element = document.createElement('span');
-    if (f.properties.icone === 'moulin') {
-      element.className = 'moulin';
-      element.innerHTML = ICONE_MOULIN;
+    element.style.setProperty('--couleur', f.properties.couleur);
+    if (f.properties.icone) {
+      element.className = `lieu ${f.properties.icone}`;
+      element.innerHTML = ICONES[f.properties.icone];
       element.append(Object.assign(document.createElement('b'), { textContent: f.properties.nom }));
     } else {
       element.textContent = f.properties.n;
