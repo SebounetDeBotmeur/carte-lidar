@@ -110,7 +110,7 @@
       #pastilles .texte.droite b { left: 9px; right: auto; }
       #pastilles .texte.centre b { left: 0; right: auto; transform: translateX(-50%); }
       #pastilles .gauche b { left: auto; right: 34px; }
-      #pastilles .batiment { top: -11px; left: -15px; width: 30px; height: 22px; border-radius: 5px; font-size: 12px; line-height: 18px; }
+      #pastilles .batiment { top: 0; left: 0; width: auto; min-width: 30px; height: 22px; padding: 0 5px; white-space: nowrap; border-radius: 5px; font-size: 12px; line-height: 18px; }
       #batiments[aria-pressed='true'] { background: #5a281e; }
       #chemins[aria-pressed='true'] { background: #00873c; }
       #vegetation[aria-pressed='true'] { background: #3f6b1f; }
@@ -468,6 +468,7 @@ let chemins = true;
 let batiments = true;
 let emprises = []; // polygones des bâtiments
 const pastilles = [];
+const modeles = []; // bâtiments personnalisés, visibles en 3D seulement
 
 // Limite de propriété : toujours affichée, dans les deux vues, et aussi par-dessus les arbres.
 async function chargerLimite() {
@@ -526,12 +527,23 @@ async function chargerBatiments() {
   }, dessous);
   ajouterPastilles(features, () => batiments);
   afficherBatiments();
+  await Promise.all(emprises.filter((f) => f.properties.modele).map(poserModele));
+}
+
+// Bâtiment personnalisé : son modèle 3D remplace le volume de l'IGN.
+async function poserModele({ properties: { id, ign, modele, position, cap } }) {
+  const objet = await map.addModel(`batiment-${id}`, {
+    url: modele, position, bearing: cap, visible: vue === VUES['3D'],
+  });
+  modeles.push(objet);
+  objet.setVisible(vue === VUES['3D']); // la vue a pu changer pendant le chargement
+  if (ign) map.setFeatureState('buildings', ign, { hidden: true });
 }
 
 function ajouterPastilles(features, visible) {
   for (const { properties, geometry } of features) {
     if (geometry.type !== 'Point') continue;
-    const { icone, cote, couleur, nom, n, numero, hauteur } = properties;
+    const { icone, cote, couleur, nom, n, numero, hauteur, etiquette, repere } = properties;
     const element = document.createElement('span');
     element.style.setProperty('--couleur', couleur);
     if (icone) {
@@ -540,12 +552,12 @@ function ajouterPastilles(features, visible) {
       element.append(Object.assign(document.createElement('b'), { textContent: numero ? `${numero} ${nom}` : nom }));
     } else {
       element.className = numero ? 'batiment' : '';
-      element.textContent = numero ?? n;
+      element.textContent = etiquette ?? numero ?? n;
     }
     element.style.background = couleur ?? '#5a281e';
     element.hidden = true;
     $('pastilles').append(element);
-    pastilles.push({ element, properties, visible, sol: toL93(...geometry.coordinates), hauteur: hauteur ?? 0, ecran: null });
+    pastilles.push({ element, properties, visible, sol: toL93(...geometry.coordinates), hauteur: repere ?? hauteur ?? 0, centree: !icone && !!numero, ecran: null });
   }
 }
 
@@ -559,7 +571,7 @@ function placerPastilles() {
       ? map.project([x, y, p.z + (toits ? p.hauteur : 0)])
       : null;
     p.element.hidden = !p.ecran;
-    if (p.ecran) p.element.style.transform = `translate(${p.ecran[0]}px, ${p.ecran[1]}px)`;
+    if (p.ecran) p.element.style.transform = `translate(${p.ecran[0]}px, ${p.ecran[1]}px)${p.centree ? ' translate(-50%, -50%)' : ''}`;
   }
 }
 
@@ -651,6 +663,7 @@ function changerVue(nouvelle) {
   map.set(vue.settings);
   map.setShader('terrain', vue.ombrage);
   accorderPage();
+  for (const m of modeles) m.setVisible(vue === VUES['3D']);
   if (sol) map.flyTo({ target: sol, distance, bearing: (heading * 180) / Math.PI, pitch: vue.pitch, duration: 900 });
 }
 
