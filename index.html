@@ -537,14 +537,15 @@ async function chargerBatiments() {
   await Promise.all(emprises.filter((f) => f.properties.modele).map(poserModele));
 }
 
-// Bâtiment personnalisé : son modèle 3D remplace le volume de l'IGN.
-async function poserModele({ properties: { id, ign, modele, position, cap } }) {
+// Bâtiment personnalisé : son modèle 3D remplace le volume de l'IGN et les arbres qui le traversent.
+async function poserModele({ properties: { id, ign, arbres = [], modele, position, cap } }) {
   const objet = await map.addModel(`batiment-${id}`, {
     url: modele, position, bearing: cap, visible: vue === VUES['3D'],
   });
   modeles.push(objet);
   objet.setVisible(vue === VUES['3D']); // la vue a pu changer pendant le chargement
   if (ign) map.setFeatureState('buildings', ign, { hidden: true });
+  for (const arbre of arbres) map.setFeatureState('vegetation', arbre, { hidden: true });
 }
 
 function ajouterPastilles(features, visible) {
