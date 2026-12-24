@@ -493,6 +493,7 @@ async function chargerLimite() {
   }
 }
 
+const SUPPRIMES = ['BATIMENT0000000023504533']; // B7 : bâtiment de l'IGN retiré à la demande de seb
 const COUCHES_CHEMINS = ['chemins-fond', 'eau-bord', 'eau', 'chemins-prise', 'chemins-bord', 'chemins'];
 
 async function chargerChemins() {
@@ -539,6 +540,7 @@ async function chargerBatiments() {
   }, dessous);
   ajouterPastilles(features, () => batiments);
   afficherBatiments();
+  for (const id of SUPPRIMES) map.setFeatureState('buildings', id, { hidden: true });
   await Promise.all(emprises.filter((f) => f.properties.modele).map(poserModele));
 }
 
