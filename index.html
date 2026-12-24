@@ -159,7 +159,7 @@ fn surface(s: Surface) -> vec3f {
   return vec3f(clamp(0.72 + (l - 0.7071) * 0.8, 0.04, 1.0));
 }`;
 
-// Sol de la vue 3D sans végétation : éclaircit la photo des bois, très sombre, et retire le bleu de ses ombres.
+// Sol de la vue 3D : éclaircit la photo des bois, très sombre, et retire le bleu de ses ombres.
 const SOL_CLAIR = `
 fn surface(s: Surface) -> vec3f {
   let c = max(s.color, vec3f(0.004));
@@ -167,6 +167,14 @@ fn surface(s: Surface) -> vec3f {
   let ombre = 1.0 - smoothstep(0.08, 0.5, l);
   let clair = 1.12 * mix(pow(l, 0.7), pow(l, 0.42), ombre);
   return clamp(mix(c * clair / l, clair * vec3f(0.96, 1.07, 0.76), ombre * 0.85), vec3f(0.0), vec3f(1.0));
+}`;
+
+// Arbres de la vue 3D, éclaircis pour s'accorder au sol.
+const ARBRES_CLAIRS = `
+fn surface(s: Surface) -> vec3f {
+  let c = max(s.color, vec3f(0.004));
+  let l = dot(c, vec3f(0.299, 0.587, 0.114));
+  return clamp(c * pow(l, 0.7) * 1.05 / l, vec3f(0.0), vec3f(1.0));
 }`;
 
 const VUES = {
@@ -192,9 +200,9 @@ const VUES = {
   },
   '3D': {
     pitch: -35,
-    ombrage: null,
+    ombrage: SOL_CLAIR,
     finesse: 1,
-    settings: { ...DEFAULT_SETTINGS, ...PRESETS.lod1 },
+    settings: { ...DEFAULT_SETTINGS, ...PRESETS.lod1, orthoVivid: 0.5 },
   },
 };
 
@@ -541,14 +549,11 @@ function changerVue(nouvelle) {
 
 // La végétation ne se règle qu'en 3D ; le choix est gardé quand on change de vue.
 $('vegetation').addEventListener('click', () => {
-  const vue3D = VUES['3D'];
-  const visible = vue3D.settings.vegetation === 'hidden';
-  vue3D.settings.vegetation = visible ? PRESETS.lod1.vegetation : 'hidden';
-  vue3D.settings.orthoVivid = visible ? DEFAULT_SETTINGS.orthoVivid : 0.5;
-  vue3D.ombrage = visible ? null : SOL_CLAIR;
+  const { settings } = VUES['3D'];
+  const visible = settings.vegetation === 'hidden';
+  settings.vegetation = visible ? PRESETS.lod1.vegetation : 'hidden';
   $('vegetation').setAttribute('aria-pressed', String(visible));
-  map.set(vue3D.settings);
-  map.setShader('terrain', vue3D.ombrage);
+  map.set({ vegetation: settings.vegetation });
 });
 
 for (const [nom, v] of Object.entries(VUES)) {
@@ -580,7 +585,7 @@ try {
     ...DEPART,
     pitch: vue.pitch,
     settings: vue.settings,
-    shaders: { terrain: vue.ombrage },
+    shaders: { terrain: vue.ombrage, vegetation: ARBRES_CLAIRS },
     keyboard: false,
   });
   map.on('error', (e) => bloquer(e.code));
