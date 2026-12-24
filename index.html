@@ -471,20 +471,26 @@ const pastilles = [];
 const doigt = { sx: -1, sy: -1 }; // dernier toucher, en pixels de la carte
 const modeles = []; // bâtiments personnalisés, visibles en 3D seulement
 
-// Limite de propriété : toujours affichée, dans les deux vues, et aussi par-dessus les arbres.
+// Limite de propriété : un néon fuchsia posé au sol, sous les arbres, toujours allumé dans les deux vues.
+// Du halo le plus large au cœur du tube : [couche, couleur, largeur en pixels, opacité].
+const NEON = [
+  ['propriete-bord', '#ff00c8', 30, 0.1],
+  ['propriete-halo-2', '#ff00c8', 20, 0.18],
+  ['propriete-halo-1', '#ff10cc', 12, 0.4],
+  ['propriete-tube', '#ff1fd0', 6, 1],
+  ['propriete', '#ffd9f7', 2, 1],
+];
 async function chargerLimite() {
   const reponse = await fetch('limite.geojson');
   if (!reponse.ok) throw new Error(`Limite de propriété : ${reponse.status}`);
   const dessous = ['batiments-fond', 'chemins-fond', 'precision'].find((id) => map.getLayer(id));
   map.addSource('propriete', { type: 'geojson', data: await reponse.json() });
-  map.addLayer({
-    id: 'propriete-bord', type: 'line', source: 'propriete', interactive: false,
-    paint: { 'line-color': '#1f2d36', 'line-width': 5 },
-  }, dessous);
-  map.addLayer({
-    id: 'propriete', type: 'line', source: 'propriete', interactive: false,
-    paint: { 'line-color': '#ffd60a', 'line-width': 3 },
-  }, dessous);
+  for (const [id, couleur, largeur, opacite] of NEON) {
+    map.addLayer({
+      id, type: 'line', source: 'propriete', drape: 'ground', interactive: false,
+      paint: { 'line-color': couleur, 'line-width': largeur, 'line-opacity': opacite },
+    }, dessous);
+  }
 }
 
 async function chargerChemins() {
