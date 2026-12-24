@@ -25,7 +25,7 @@
       #fond { position: absolute; top: 0; left: 0; right: 0; height: 100%; height: max(100%, 100lvh); -webkit-user-select: none; user-select: none; }
       #vue { position: fixed; inset: 0; z-index: 5; pointer-events: none; -webkit-user-select: none; user-select: none; }
       #vue button { pointer-events: auto; }
-      #carte { position: absolute; inset: 0; touch-action: none; }
+      #carte { position: absolute; inset: 0; touch-action: none; transition: opacity 0.8s; }
       #etat, #message { position: absolute; z-index: 6; margin: 0; }
       #etat {
         top: calc(env(safe-area-inset-top) + var(--marge));
@@ -311,6 +311,8 @@ const reglerFinesse = (finesse) => {
 };
 
 const DESCENTE = ORDINATEUR && !ELAGAGE && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let enDescente = DESCENTE;
+if (DESCENTE) $('carte').style.opacity = 0;
 let vue = VUES['3D'];
 let map;
 let suivi = null; // identifiant de watchPosition
@@ -667,7 +669,7 @@ function ajouterPastilles(features, visible) {
 }
 
 function placerPastilles() {
-  const proche = distanceSol() < DISTANCE_MAX_PASTILLES;
+  const proche = !enDescente && distanceSol() < DISTANCE_MAX_PASTILLES;
   for (const p of pastilles) {
     const [x, y] = p.sol;
     p.z = map.groundHeight(x, y) ?? p.z;
@@ -842,8 +844,14 @@ $('batiments').addEventListener('click', () => {
   afficherBatiments();
 });
 
+const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
 // Descente animée depuis la Bretagne ; un clic, la molette ou une touche mène tout de suite à l'arrivée.
 async function descendre() {
+  // Vu de haut, la carte chargerait d'abord les photos de détail, invisibles : on les garde pour la fin de la descente.
+  const { ortho } = map;
+  const utile = ortho.needed.bind(ortho);
+  ortho.needed = (i) => utile(i) && ortho.levels[i].extent > ortho.height / 4;
   const chemin = await map.cameraPath(BRETAGNE, DEPART_ORDINATEUR);
   const gestes = ['pointerdown', 'wheel', 'keydown'];
   let fini = false;
@@ -851,12 +859,17 @@ async function descendre() {
     if (fini) return;
     fini = true;
     for (const g of gestes) removeEventListener(g, arriver, true);
+    delete ortho.needed;
+    enDescente = false;
+    $('carte').style.opacity = '';
     map.jumpTo(DEPART_ORDINATEUR);
   };
   for (const g of gestes) addEventListener(g, arriver, { capture: true, passive: true });
-  // Laisse la Bretagne s'afficher avant de partir.
-  await Promise.race([new Promise((ok) => map.on('idle', ok)), new Promise((ok) => setTimeout(ok, 3500))]);
-  await new Promise((ok) => setTimeout(ok, 1000));
+  // La Bretagne apparaît une fois sa photo aérienne chargée, puis la descente commence.
+  const limite = performance.now() + 9000;
+  while (!fini && performance.now() < limite && ![5, 6, 7].every((i) => ortho.levels[i].center)) await attendre(100);
+  $('carte').style.opacity = '';
+  await attendre(1800);
   let debut = null;
   const avancer = (t) => {
     if (fini) return;
@@ -876,17 +889,14 @@ function accorderPage() {
   document.querySelector('meta[name="theme-color"]').content = vue.fond;
 }
 
+// L'angle de la caméra ne change pas, à la demande de seb.
 function changerVue(nouvelle) {
   vue = nouvelle;
-  const sol = map.center?.pos;
-  const distance = distanceSol();
-  const { heading } = map.camera.state;
   reglerFinesse(vue.finesse);
   map.set(vue.settings);
   map.setShader('terrain', vue.ombrage);
   accorderPage();
   for (const m of modeles) m.objet.setVisible(m.visible());
-  if (sol) map.flyTo({ target: sol, distance, bearing: (heading * 180) / Math.PI, pitch: vue.pitch, duration: 900 });
 }
 
 // La végétation ne se règle qu'en 3D ; le choix est gardé quand on change de vue.
@@ -975,6 +985,8 @@ try {
   if (DESCENTE) {
     descendre().catch((e) => {
       console.error(e);
+      enDescente = false;
+      $('carte').style.opacity = '';
       map.jumpTo(DEPART_ORDINATEUR);
     });
   }
