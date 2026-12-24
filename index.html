@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Carte LiDAR</title>
-    <meta name="theme-color" content="#c8c8c8" />
+    <meta name="theme-color" content="#8e9279" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Carte LiDAR" />
@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="icone.png" />
     <link rel="icon" href="icone.png" />
     <style>
-      :root { --marge: 12px; --encre: #1f2d36; --bleu: #0a6cff; --cadastre: #c2410c; --fond: #c8c8c8; }
+      :root { --marge: 12px; --encre: #1f2d36; --bleu: #0a6cff; --cadastre: #c2410c; --fond: #8e9279; }
       * { box-sizing: border-box; }
       html { background: var(--fond); }
       html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -152,7 +152,8 @@
 import { DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toL93, toWgs84, zonageLabels } from './douar.js';
 
 const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
-const DEPART = { center: [-4.063, 48.3626], elevation: 220, distance: 560, bearing: 0 }; // Cannanot, Sizun
+// Vue d'ouverture choisie par seb (Cannanot, Sizun) : point regardé en Lambert 93 et altitude IGN69.
+const DEPART = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: -3.5, pitch: -83.6 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
 
 // Ombrage gris du sol, éclairé depuis le nord-ouest (azimut 315°, hauteur 45°).
@@ -241,7 +242,7 @@ const reglerFinesse = (finesse) => {
   QUALITY_SSE.ultra = ERREUR_ULTRA / finesse;
 };
 
-let vue = VUES.LiDAR;
+let vue = VUES['3D'];
 let map;
 let suivi = null; // identifiant de watchPosition
 let centrer = false; // la carte suit la position
@@ -406,7 +407,7 @@ async function montrerParcelles(parcelles) {
     await source.setData(parcelles);
   } else {
     // Les chemins et ma position restent au-dessus.
-    const dessous = ['chemins-bord', 'precision'].find((id) => map.getLayer(id));
+    const dessous = ['propriete-bord', 'chemins-bord', 'precision'].find((id) => map.getLayer(id));
     map.addSource('cadastre', { type: 'geojson', data: parcelles, promoteId: 'idu' });
     map.addLayer({
       id: 'parcelles-fond', type: 'fill', source: 'cadastre', drape: 'ground',
@@ -459,6 +460,22 @@ const ICONES = {
 };
 let chemins = true;
 let pastilles = [];
+
+// Limite de propriété : toujours affichée, dans les deux vues, et aussi par-dessus les arbres.
+async function chargerLimite() {
+  const reponse = await fetch('limite.geojson');
+  if (!reponse.ok) throw new Error(`Limite de propriété : ${reponse.status}`);
+  const dessous = ['chemins-bord', 'precision'].find((id) => map.getLayer(id));
+  map.addSource('propriete', { type: 'geojson', data: await reponse.json() });
+  map.addLayer({
+    id: 'propriete-bord', type: 'line', source: 'propriete', interactive: false,
+    paint: { 'line-color': '#1f2d36', 'line-width': 5 },
+  }, dessous);
+  map.addLayer({
+    id: 'propriete', type: 'line', source: 'propriete', interactive: false,
+    paint: { 'line-color': '#ffd60a', 'line-width': 3 },
+  }, dessous);
+}
 
 async function chargerChemins() {
   const reponse = await fetch('chemins.geojson');
@@ -541,6 +558,13 @@ $('chemins').addEventListener('click', () => {
   afficherChemins();
 });
 
+// Boutons et couleur des barres du téléphone selon la vue.
+function accorderPage() {
+  $('vegetation').hidden = vue !== VUES['3D'];
+  document.documentElement.style.setProperty('--fond', vue.fond);
+  document.querySelector('meta[name="theme-color"]').content = vue.fond;
+}
+
 function changerVue(nouvelle) {
   vue = nouvelle;
   const sol = map.center?.pos;
@@ -549,9 +573,7 @@ function changerVue(nouvelle) {
   reglerFinesse(vue.finesse);
   map.set(vue.settings);
   map.setShader('terrain', vue.ombrage);
-  $('vegetation').hidden = vue !== VUES['3D'];
-  document.documentElement.style.setProperty('--fond', vue.fond);
-  document.querySelector('meta[name="theme-color"]').content = vue.fond;
+  accorderPage();
   if (sol) map.flyTo({ target: sol, distance, bearing: (heading * 180) / Math.PI, pitch: vue.pitch, duration: 900 });
 }
 
@@ -586,12 +608,12 @@ $('position').addEventListener('click', () => {
 document.addEventListener('visibilitychange', garderEcranAllume);
 
 reglerFinesse(vue.finesse);
+accorderPage();
 try {
   map = await DouarMap.create({
     container: 'carte',
     accessKey: CLE,
     ...DEPART,
-    pitch: vue.pitch,
     settings: vue.settings,
     shaders: { terrain: vue.ombrage, vegetation: ARBRES_CLAIRS },
     keyboard: false,
@@ -615,6 +637,10 @@ try {
   map.on('idle', chargerParcelles);
   map.on('click', toucher);
   map.on('render', placerPastilles);
+  chargerLimite().catch((e) => {
+    console.error(e);
+    ficher("La limite de propriété n'a pas pu être chargée. Rouvrez la carte.");
+  });
   chargerChemins().catch((e) => {
     console.error(e);
     ficher("Les chemins n'ont pas pu être chargés. Rouvrez la carte.");
