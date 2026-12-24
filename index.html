@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Carte LiDAR</title>
+    <meta name="theme-color" content="#1f2d36" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Carte LiDAR" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icone.png" />
+    <link rel="icon" href="icone.png" />
+    <style>
+      :root { --marge: 12px; --encre: #1f2d36; --bleu: #0a6cff; }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+      body {
+        display: flex;
+        flex-direction: column;
+        font: 16px/1.35 system-ui, sans-serif;
+        color: var(--encre);
+        background: #fff;
+      }
+      #vue { position: relative; flex: 1; min-height: 0; background: #d5d9dc; -webkit-user-select: none; user-select: none; }
+      #carte { position: absolute; inset: 0; touch-action: none; }
+      #etat, #message { position: absolute; z-index: 6; margin: 0; }
+      #etat {
+        top: calc(env(safe-area-inset-top) + var(--marge));
+        left: calc(env(safe-area-inset-left) + var(--marge));
+        max-width: calc(100% - 2 * var(--marge));
+        padding: 8px 12px;
+        border-radius: 8px;
+        color: #fff;
+        background: var(--encre);
+      }
+      #message {
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 32px;
+        text-align: center;
+        background: #eef1f3;
+      }
+      #commandes {
+        position: absolute;
+        z-index: 5;
+        left: calc(env(safe-area-inset-left) + var(--marge));
+        right: calc(env(safe-area-inset-right) + var(--marge));
+        bottom: var(--marge);
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      [hidden] { display: none !important; }
+      button {
+        min-height: 48px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 10px;
+        font: 600 1rem system-ui, sans-serif;
+        color: #fff;
+        background: var(--encre);
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:active { opacity: 0.75; }
+      button:focus-visible { outline: 3px solid #7cc4ff; outline-offset: 2px; }
+      #choix { display: flex; border-radius: 10px; background: var(--encre); }
+      #choix button[aria-pressed='true'] { color: var(--encre); background: #fff; border: 3px solid var(--encre); }
+      #position[aria-pressed='true'] { background: var(--bleu); }
+      footer {
+        padding: 6px var(--marge) calc(env(safe-area-inset-bottom) + 6px);
+        font-size: 0.7rem;
+        color: #55636c;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="vue">
+      <div id="carte"></div>
+      <p id="etat" role="status" hidden></p>
+      <p id="message" role="alert" hidden></p>
+      <div id="commandes" hidden>
+        <div id="choix" role="group" aria-label="Vue de la carte"></div>
+        <button id="position" type="button" aria-pressed="false">Ma position</button>
+      </div>
+    </div>
+    <footer>Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Licence Ouverte Etalab 2.0.</footer>
+
+    <script type="module">
+import { DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError } from './douar.js';
+
+const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
+const DEPART = { center: [-4.063, 48.3626], elevation: 220, distance: 560, bearing: 0 }; // Cannanot, Sizun
+const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
+
+// Ombrage gris du sol, éclairé depuis le nord-ouest (azimut 315°, hauteur 45°).
+const OMBRAGE = `
+fn surface(s: Surface) -> vec3f {
+  let n = normalize(vec3f(s.normal.xy * 1.3, s.normal.z));
+  let l = dot(n, vec3f(-0.5, 0.5, 0.7071));
+  return vec3f(clamp(0.72 + (l - 0.7071) * 0.8, 0.04, 1.0));
+}`;
+
+const VUES = {
+  LiDAR: {
+    pitch: -89,
+    ombrage: OMBRAGE,
+    finesse: 2,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...PRESETS.lod1,
+      buildings: 'hidden',
+      vegetation: 'hidden',
+      roads: 'hidden',
+      water: 'hidden',
+      colorMode: 'shaded',
+      quality: 'ultra',
+      budgetMB: 384,
+      edl: false,
+      exposure: 1,
+      distanceFog: false,
+      fog: 0,
+    },
+  },
+  '3D': {
+    pitch: -35,
+    ombrage: null,
+    finesse: 1,
+    settings: { ...DEFAULT_SETTINGS, ...PRESETS.lod1 },
+  },
+};
+
+const ERREURS_CARTE = {
+  unsupported: 'Cette carte demande un iPhone avec iOS 26 ou plus récent.',
+  invalid_key: "La clé d'accès Douar est refusée.",
+  forbidden: "La clé d'accès Douar n'est pas autorisée pour cette adresse.",
+  payment_required: 'Le quota mensuel de la carte est épuisé.',
+  other: "La carte n'a pas pu être chargée. Vérifiez le réseau, puis rouvrez l'application.",
+};
+// Codes de GeolocationPositionError.
+const ERREURS_GPS = {
+  1: 'Position refusée. Autorisez-la dans Réglages > Confidentialité et sécurité > Service de localisation.',
+  2: 'Position introuvable pour le moment.',
+  3: 'Le GPS met du temps à répondre. Placez-vous à découvert.',
+};
+
+const $ = (id) => document.getElementById(id);
+const dire = (texte) => {
+  $('etat').textContent = texte;
+  $('etat').hidden = !texte;
+};
+const bloquer = (code) => {
+  $('message').textContent = ERREURS_CARTE[code] ?? ERREURS_CARTE.other;
+  $('message').hidden = false;
+};
+
+const ERREUR_ULTRA = QUALITY_SSE.ultra;
+const reglerFinesse = (finesse) => {
+  QUALITY_SSE.ultra = ERREUR_ULTRA / finesse;
+};
+
+let vue = VUES.LiDAR;
+let map;
+let suivi = null; // identifiant de watchPosition
+let centrer = false; // la carte suit la position
+let derniere = null; // dernière position reçue
+let veille = null; // garde l'écran allumé
+
+const point = (coords) => ({
+  type: 'Feature',
+  properties: { precision: coords.accuracy },
+  geometry: { type: 'Point', coordinates: [coords.longitude, coords.latitude] },
+});
+
+const montrerCentrage = () => $('position').setAttribute('aria-pressed', String(centrer));
+
+function allerA(coords, premiere) {
+  const { heading } = map.camera.state;
+  map.flyTo({
+    center: [coords.longitude, coords.latitude],
+    distance: premiere ? DISTANCE_POSITION : distanceSol(),
+    bearing: (heading * 180) / Math.PI,
+    pitch: premiere ? vue.pitch : (map.camera.state.pitch * 180) / Math.PI,
+    duration: premiere ? 1500 : 600,
+  });
+}
+
+function distanceSol() {
+  const sol = map.center?.pos;
+  if (!sol) return DISTANCE_POSITION;
+  return Math.hypot(...map.camera.state.pos.map((v, i) => v - sol[i]));
+}
+
+function recevoir({ coords }) {
+  const premiere = !derniere;
+  derniere = coords;
+  if (premiere) {
+    map.addSource('moi', { type: 'geojson', data: point(coords) });
+    map.addLayer({
+      id: 'precision', type: 'circle', source: 'moi', interactive: false,
+      paint: {
+        'circle-pitch-alignment': 'map', 'circle-radius-unit': 'meters',
+        'circle-radius': ['get', 'precision'], 'circle-color': '#0a6cff', 'circle-opacity': 0.22,
+      },
+    });
+    map.addLayer({
+      id: 'moi', type: 'circle', source: 'moi', interactive: false,
+      paint: { 'circle-radius': 8, 'circle-color': '#0a6cff', 'circle-stroke-width': 3, 'circle-stroke-color': '#fff' },
+    });
+  } else {
+    map.getSource('moi').setData(point(coords));
+  }
+  dire(`Précision : ${Math.max(1, Math.round(coords.accuracy))} m`);
+  if (centrer) allerA(coords, premiere);
+}
+
+async function garderEcranAllume() {
+  if (document.visibilityState !== 'visible' || suivi === null) return;
+  veille = await navigator.wakeLock?.request('screen').catch(() => null);
+}
+
+function demarrerSuivi() {
+  if (!navigator.geolocation) return dire(ERREURS_GPS[2]);
+  dire('Recherche de votre position…');
+  suivi = navigator.geolocation.watchPosition(
+    recevoir,
+    (e) => {
+      dire(ERREURS_GPS[e.code]);
+      if (e.code === e.PERMISSION_DENIED) {
+        navigator.geolocation.clearWatch(suivi);
+        suivi = null;
+        centrer = false;
+        montrerCentrage();
+      }
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+  );
+  garderEcranAllume();
+}
+
+function changerVue(nouvelle) {
+  vue = nouvelle;
+  const sol = map.center?.pos;
+  const distance = distanceSol();
+  const { heading } = map.camera.state;
+  reglerFinesse(vue.finesse);
+  map.set(vue.settings);
+  map.setShader('terrain', vue.ombrage);
+  if (sol) map.flyTo({ target: sol, distance, bearing: (heading * 180) / Math.PI, pitch: vue.pitch, duration: 900 });
+}
+
+for (const [nom, v] of Object.entries(VUES)) {
+  const bouton = document.createElement('button');
+  bouton.type = 'button';
+  bouton.textContent = nom;
+  bouton.setAttribute('aria-pressed', String(v === vue));
+  bouton.addEventListener('click', () => {
+    changerVue(v);
+    for (const b of $('choix').children) b.setAttribute('aria-pressed', String(b === bouton));
+  });
+  $('choix').append(bouton);
+}
+
+$('position').addEventListener('click', () => {
+  centrer = true;
+  montrerCentrage();
+  if (suivi === null) demarrerSuivi();
+  if (derniere) allerA(derniere, true);
+});
+
+document.addEventListener('visibilitychange', garderEcranAllume);
+
+reglerFinesse(vue.finesse);
+try {
+  map = await DouarMap.create({
+    container: 'carte',
+    accessKey: CLE,
+    ...DEPART,
+    pitch: vue.pitch,
+    settings: vue.settings,
+    shaders: { terrain: vue.ombrage },
+    keyboard: false,
+  });
+  map.on('error', (e) => bloquer(e.code));
+  map.on('lost', () => bloquer('other'));
+  if (map.accessError) bloquer(map.accessError.code);
+  // Déplacer la carte au doigt arrête le centrage ; le point continue de suivre.
+  map.canvas.addEventListener('pointermove', (e) => {
+    if (!centrer || !e.buttons) return;
+    centrer = false;
+    montrerCentrage();
+  });
+  $('commandes').hidden = false;
+} catch (e) {
+  console.error(e);
+  bloquer(e instanceof UnsupportedError ? 'unsupported' : 'other');
+}
+    </script>
+  </body>
+</html>
