@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Carte LiDAR</title>
-    <meta name="theme-color" content="#1f2d36" />
+    <meta name="theme-color" content="#c8c8c8" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Carte LiDAR" />
@@ -12,15 +12,19 @@
     <link rel="apple-touch-icon" href="icone.png" />
     <link rel="icon" href="icone.png" />
     <style>
-      :root { --marge: 12px; --encre: #1f2d36; --bleu: #0a6cff; --cadastre: #c2410c; }
+      :root { --marge: 12px; --encre: #1f2d36; --bleu: #0a6cff; --cadastre: #c2410c; --fond: #c8c8c8; }
       * { box-sizing: border-box; }
+      html { background: var(--fond); }
       html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
       body {
         font: 16px/1.35 system-ui, sans-serif;
         color: var(--encre);
-        background: #d5d9dc;
+        background: var(--fond);
       }
-      #vue { position: fixed; inset: 0; background: #d5d9dc; -webkit-user-select: none; user-select: none; }
+      /* La carte passe sous les barres de Safari ; les boutons restent dans la zone visible. */
+      #fond { position: absolute; top: 0; left: 0; right: 0; height: 100%; height: max(100%, 100lvh); -webkit-user-select: none; user-select: none; }
+      #vue { position: fixed; inset: 0; z-index: 1; pointer-events: none; -webkit-user-select: none; user-select: none; }
+      #vue button { pointer-events: auto; }
       #carte { position: absolute; inset: 0; touch-action: none; }
       #etat, #message { position: absolute; z-index: 6; margin: 0; }
       #etat {
@@ -51,9 +55,7 @@
         justify-content: space-between;
         align-items: flex-end;
         gap: 8px;
-        pointer-events: none; /* la carte se touche aussi entre les boutons */
       }
-      #commandes button { pointer-events: auto; }
       #gauche, #droite { display: flex; flex-direction: column; gap: 8px; }
       #fiche {
         flex-basis: 100%;
@@ -124,9 +126,11 @@
     </style>
   </head>
   <body>
-    <div id="vue">
+    <div id="fond">
       <div id="carte"></div>
       <div id="pastilles" aria-hidden="true"></div>
+    </div>
+    <div id="vue">
       <button id="sources" type="button" aria-label="Sources des données">i</button>
       <p id="etat" role="status" hidden></p>
       <p id="message" role="alert" hidden></p>
@@ -180,6 +184,7 @@ fn surface(s: Surface) -> vec3f {
 const VUES = {
   LiDAR: {
     pitch: -89,
+    fond: '#c8c8c8', // couleur des barres du téléphone, accordée à la vue
     ombrage: OMBRAGE,
     finesse: 2,
     settings: {
@@ -200,6 +205,7 @@ const VUES = {
   },
   '3D': {
     pitch: -35,
+    fond: '#8e9279',
     ombrage: SOL_CLAIR,
     finesse: 1,
     settings: { ...DEFAULT_SETTINGS, ...PRESETS.lod1, orthoVivid: 0.5 },
@@ -544,6 +550,8 @@ function changerVue(nouvelle) {
   map.set(vue.settings);
   map.setShader('terrain', vue.ombrage);
   $('vegetation').hidden = vue !== VUES['3D'];
+  document.documentElement.style.setProperty('--fond', vue.fond);
+  document.querySelector('meta[name="theme-color"]').content = vue.fond;
   if (sol) map.flyTo({ target: sol, distance, bearing: (heading * 180) / Math.PI, pitch: vue.pitch, duration: 900 });
 }
 
