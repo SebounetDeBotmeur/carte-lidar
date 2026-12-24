@@ -107,6 +107,7 @@
       }
       #pastilles .texte { top: -12px; left: 0; width: 0; height: 0; border: 0; }
       #pastilles .texte b { left: auto; right: 11px; }
+      #pastilles .texte.droite b { left: 11px; right: auto; }
       #chemins[aria-pressed='true'] { background: #00873c; }
       #vegetation[aria-pressed='true'] { background: #3f6b1f; }
       #cadastre[aria-pressed='true'] { background: var(--cadastre); }
@@ -407,7 +408,7 @@ async function montrerParcelles(parcelles) {
     await source.setData(parcelles);
   } else {
     // Les chemins et ma position restent au-dessus.
-    const dessous = ['propriete-bord', 'chemins-bord', 'precision'].find((id) => map.getLayer(id));
+    const dessous = ['propriete-bord', 'chemins-fond', 'precision'].find((id) => map.getLayer(id));
     map.addSource('cadastre', { type: 'geojson', data: parcelles, promoteId: 'idu' });
     map.addLayer({
       id: 'parcelles-fond', type: 'fill', source: 'cadastre', drape: 'ground',
@@ -465,7 +466,7 @@ let pastilles = [];
 async function chargerLimite() {
   const reponse = await fetch('limite.geojson');
   if (!reponse.ok) throw new Error(`Limite de propriété : ${reponse.status}`);
-  const dessous = ['chemins-bord', 'precision'].find((id) => map.getLayer(id));
+  const dessous = ['chemins-fond', 'precision'].find((id) => map.getLayer(id));
   map.addSource('propriete', { type: 'geojson', data: await reponse.json() });
   map.addLayer({
     id: 'propriete-bord', type: 'line', source: 'propriete', interactive: false,
@@ -485,6 +486,10 @@ async function chargerChemins() {
   const dessous = map.getLayer('precision') ? 'precision' : undefined;
   map.addSource('chemins', { type: 'geojson', data: { type: 'FeatureCollection', features: lignes } });
   map.addLayer({
+    id: 'chemins-fond', type: 'fill', source: 'chemins', drape: 'ground', // les plans d'eau
+    paint: { 'fill-color': ['get', 'couleur'], 'fill-opacity': 0.75 },
+  }, dessous);
+  map.addLayer({
     id: 'chemins-bord', type: 'line', source: 'chemins', drape: 'ground', interactive: false,
     paint: { 'line-color': '#ffffff', 'line-width': ['+', ['coalesce', ['get', 'largeur'], 4], 3] },
   }, dessous);
@@ -496,7 +501,7 @@ async function chargerChemins() {
     const element = document.createElement('span');
     element.style.setProperty('--couleur', f.properties.couleur);
     if (f.properties.icone) {
-      element.className = `lieu ${f.properties.icone}`;
+      element.className = `lieu ${f.properties.icone} ${f.properties.cote ?? ''}`;
       element.innerHTML = ICONES[f.properties.icone];
       element.append(Object.assign(document.createElement('b'), { textContent: f.properties.nom }));
     } else {
@@ -522,7 +527,7 @@ function placerPastilles() {
 }
 
 function afficherChemins() {
-  for (const id of ['chemins-bord', 'chemins']) {
+  for (const id of ['chemins-fond', 'chemins-bord', 'chemins']) {
     if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', chemins ? 'visible' : 'none');
   }
   placerPastilles();
@@ -530,7 +535,7 @@ function afficherChemins() {
 
 const cheminTouche = (hit) =>
   pastilles.find((p) => p.ecran && Math.hypot(p.ecran[0] - hit.sx, p.ecran[1] - hit.sy) < 18)?.properties
-  ?? hit.geojsonFeatures.find((f) => f.layer === 'chemins')?.properties;
+  ?? hit.geojsonFeatures.find((f) => f.layer === 'chemins' || f.layer === 'chemins-fond')?.properties;
 
 function toucher(hit) {
   const chemin = hit && chemins && cheminTouche(hit);
