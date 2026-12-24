@@ -105,7 +105,7 @@
         text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
       }
       #pastilles .texte { top: -12px; left: 0; width: 0; height: 0; border: 0; }
-      #pastilles .texte b { left: auto; right: 8px; }
+      #pastilles .texte b { left: auto; right: 11px; }
       #chemins[aria-pressed='true'] { background: #00873c; }
       #vegetation[aria-pressed='true'] { background: #3f6b1f; }
       #cadastre[aria-pressed='true'] { background: var(--cadastre); }
@@ -449,11 +449,11 @@ async function chargerChemins() {
   map.addSource('chemins', { type: 'geojson', data: { type: 'FeatureCollection', features: lignes } });
   map.addLayer({
     id: 'chemins-bord', type: 'line', source: 'chemins', drape: 'ground', interactive: false,
-    paint: { 'line-color': '#ffffff', 'line-width': 7 },
+    paint: { 'line-color': '#ffffff', 'line-width': ['+', ['coalesce', ['get', 'largeur'], 4], 3] },
   }, dessous);
   map.addLayer({
     id: 'chemins', type: 'line', source: 'chemins', drape: 'ground',
-    paint: { 'line-color': ['get', 'couleur'], 'line-width': 4 },
+    paint: { 'line-color': ['get', 'couleur'], 'line-width': ['coalesce', ['get', 'largeur'], 4] },
   }, dessous);
   pastilles = features.filter((f) => f.geometry.type === 'Point').map((f) => {
     const element = document.createElement('span');
