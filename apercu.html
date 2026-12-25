@@ -373,6 +373,10 @@ fn post(p: Pixel) -> vec3f {
   if (p.depth == 0.0) { return p.color; }
   let l = dot(p.color, vec3f(0.299, 0.587, 0.114));
   var c = max(vec3f(l) + (p.color - l) * 1.3, vec3f(0.0));
+  if (p.kind == 6u) { // toits de l'IGN, sombres et bleuis par l'ombre sur la photo
+    c.b = min(c.b, 0.53 * (c.r + c.g));
+    c = pow(c, vec3f(0.75)) * 1.04;
+  }
   if (p.depth < 2500.0) {
     let metre = p.pixel.y / max(p.uv.y, 0.001) * 1.072 / p.depth; // pixels par mètre, pour un champ de 50°
     // Les voisins tournent d'un pixel à l'autre : le bord de l'ombre se fond au lieu de se dédoubler.
@@ -704,7 +708,7 @@ $('cadastre').addEventListener('click', () => {
 });
 
 // Chemins relevés par seb, calés sur le cadastre : lignes, et points pour les pastilles numérotées.
-const DISTANCE_MAX_PASTILLES = 900; // mètres ; au-delà, elles se chevauchent
+const DISTANCE_MAX_PASTILLES = 1500; // mètres
 const ICONES = {
   source: '<svg viewBox="0 0 24 24"><path d="M12 2.500c4.200 5.200 6.800 8.700 6.800 12.200a6.800 6.800 0 0 1-13.600 0c0-3.500 2.600-7 6.800-12.200Z"/></svg>',
   texte: '', // un nom seul, écrit sur le tracé
