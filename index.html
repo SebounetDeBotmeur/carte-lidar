@@ -133,6 +133,9 @@
       #pastilles .batiment::after { content: ''; position: absolute; left: 50%; bottom: -4px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 0 0 2px 0; background: inherit; transform: rotate(45deg); }
       #pastilles .lieu { display: flex; align-items: center; gap: 6px; color: var(--couleur); text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 5px #fff, 0 0 5px #fff; }
       #pastilles .lieu svg { width: 26px; height: 26px; padding: 5px; border-radius: 50%; color: #fff; fill: #fff; stroke: none; background: var(--couleur); box-shadow: 0 0 0 2px #fff, 0 2px 8px rgb(22 33 28 / 0.35); }
+      #pastilles .pic { display: grid; justify-items: center; gap: 2px; color: #2b332f; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff, 0 0 6px #fff, 0 0 8px #fff; }
+      #pastilles .pic small { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      #pastilles .pic svg { width: 12px; height: 10px; margin-top: 2px; fill: #2b332f; stroke: #fff; stroke-width: 2; paint-order: stroke; }
       #pastilles .eau { font-style: italic; font-weight: 600; }
 
       /* Téléphone : le lieu en haut, les réglages en bas, les calques dans un volet. */
@@ -183,6 +186,9 @@
             </button>
             <button id="chemins" type="button" aria-pressed="true">
               <svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3.500 3.500 0 0 0 0-7H8a3.500 3.500 0 0 1 0-7h8"/></svg>Chemins et eau<i></i>
+            </button>
+            <button id="pics" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M2.500 19.500 9 7l4.200 8 2.300-4 6 8.500Z"/><path d="m7 11 2 1.500 2-1.500"/></svg>Pics et altitudes<i></i>
             </button>
             <button id="cadastre" type="button" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path d="M4 5.500 20 4v15L4 20.500Z"/><path d="m11 5 .5 14.800M4 12.500l7.200-.7M11.300 9.500 20 8.700"/></svg>Cadastre<i></i>
@@ -711,12 +717,14 @@ $('cadastre').addEventListener('click', () => {
 
 // Chemins relevés par seb, calés sur le cadastre : lignes, et points pour les pastilles numérotées.
 const DISTANCE_MAX_PASTILLES = 1500; // mètres
+const DISTANCE_MAX_PICS = 30000;
 const ICONES = {
   source: '<svg viewBox="0 0 24 24"><path d="M12 2.500c4.200 5.200 6.800 8.700 6.800 12.200a6.800 6.800 0 0 1-13.600 0c0-3.500 2.600-7 6.800-12.200Z"/></svg>',
   texte: '', // un nom seul, écrit sur le tracé
 };
 let chemins = true;
 let batiments = false; // éteints à l'ouverture, comme sur les captures de seb
+let pics = false; // noms et altitudes des pics rocheux
 let emprises = []; // polygones des bâtiments
 const pastilles = [];
 const doigt = { sx: -1, sy: -1 }; // dernier toucher, en pixels de la carte
@@ -831,7 +839,7 @@ async function chargerBatiments() {
   ajouterPastilles(features, () => batiments);
   afficherBatiments();
   for (const id of SUPPRIMES) map.setFeatureState('buildings', id, { hidden: true });
-  ajouterPastilles(LIEUX, () => true);
+  ajouterPastilles(LIEUX, () => !pics); // avec les pics, le même nom porte son altitude
   const objets = [...emprises.map((f) => f.properties), ...DECOR];
   await Promise.all(objets.filter((o) => o.modele).map(poserModele));
 }
@@ -853,19 +861,41 @@ function ajouterPastilles(features, visible) {
   for (const { properties, geometry } of features) {
     // Le numéro d'un chemin (`n`) ne s'affiche qu'au toucher, avec son nom.
     if (geometry.type !== 'Point' || properties.n) continue;
-    const { icone, couleur, nom, hauteur, etiquette, repere } = properties;
+    const { icone, couleur, nom, hauteur, etiquette, repere, altitude } = properties;
     const element = document.createElement('span');
-    element.className = icone ? 'lieu' : 'batiment';
+    element.className = altitude ? 'pic' : icone ? 'lieu' : 'batiment';
     if (icone) {
       element.style.setProperty('--couleur', couleur);
       element.innerHTML = ICONES[icone];
       if (nom === 'Canal') element.classList.add('eau');
     }
-    element.append(etiquette ?? nom);
+    if (altitude) {
+      element.innerHTML = '<b></b><small></small><svg viewBox="0 0 12 10"><path d="M6 1.200 11 9H1Z"/></svg>';
+      element.children[0].textContent = nom ?? 'Rocher';
+      element.children[1].textContent = `${altitude} m`;
+    } else {
+      element.append(etiquette ?? nom);
+    }
     element.hidden = true;
     $('pastilles').append(element);
     pastilles.push({ element, properties, visible, sol: toL93(...geometry.coordinates), hauteur: repere ?? hauteur ?? 0, ecran: null });
   }
+}
+
+// Un pic lointain peut être derrière une hauteur : on suit le relief entre lui et la caméra, quelques fois par seconde.
+function picVisible(p, z) {
+  const t = performance.now();
+  if (p.vu !== undefined && t - p.vuA < 300) return p.vu;
+  p.vuA = t;
+  const { pos } = map.camera.state;
+  const [x, y] = p.sol;
+  p.vu = true;
+  for (let i = 1; i < 40 && p.vu; i++) {
+    const part = i / 41;
+    const sol = map.groundHeight(pos[0] + (x - pos[0]) * part, pos[1] + (y - pos[1]) * part);
+    if (sol !== undefined && sol !== null && sol > pos[2] + (z - pos[2]) * part + 4) p.vu = false;
+  }
+  return p.vu;
 }
 
 // Les noms suivent la carte. Quand deux se touchent, le plus proche de la vue reste et l'autre s'efface.
@@ -875,15 +905,22 @@ function placerPastilles() {
   const placees = [];
   for (const p of pastilles) {
     const [x, y] = p.sol;
-    p.z = map.groundHeight(x, y) ?? p.z;
-    const pied = proche && p.visible() && p.z !== undefined ? map.project([x, y, p.z + p.hauteur]) : null;
+    const { altitude, sommet } = p.properties;
+    let pied = null;
+    if (altitude) {
+      const z = (vue === VUES['3D'] && sommet) || altitude; // les rochers en 3D dépassent du relief
+      if (p.visible() && !enDescente && distanceSol() < DISTANCE_MAX_PICS && picVisible(p, z)) pied = map.project([x, y, z]);
+    } else {
+      p.z = map.groundHeight(x, y) ?? p.z;
+      if (proche && p.visible() && p.z !== undefined) pied = map.project([x, y, p.z + p.hauteur]);
+    }
     p.element.hidden = !pied;
     p.ecran = null;
     if (!pied) continue;
     p.taille ??= [p.element.offsetWidth, p.element.offsetHeight];
     const [l, h] = p.taille;
     // Le nom d'un bâtiment est au-dessus de son repère, une source est centrée sur sa goutte.
-    const decalage = !p.properties.icone ? [-l / 2, -h - 6] : p.properties.icone === 'source' ? [-13, -h / 2] : [-l / 2, -h / 2];
+    const decalage = altitude ? [-l / 2, -h] : !p.properties.icone ? [-l / 2, -h - 6] : p.properties.icone === 'source' ? [-13, -h / 2] : [-l / 2, -h / 2];
     const coin = [Math.round(pied[0] + decalage[0]), Math.round(pied[1] + decalage[1])];
     p.element.style.transform = `translate(${coin[0]}px, ${coin[1]}px)`;
     placees.push({ p, pied, coin, l, h, d: Math.hypot(x - pos[0], y - pos[1]) });
@@ -948,7 +985,8 @@ function objetTouche(hit) {
     || null;
 }
 
-function decrire({ n, nom, surface, hauteur }) {
+function decrire({ n, nom, surface, hauteur, altitude }) {
+  if (altitude) return { titre: nom ?? 'Rocher', detail: `Altitude : ${altitude} m` };
   if (n) return { titre: `Chemin ${n}`, detail: nom.startsWith('Chemin ajouté') ? '' : nom };
   const details = [
     surface && `${surface} m² au sol`,
@@ -1057,6 +1095,24 @@ $('chemins').addEventListener('click', () => {
   $('chemins').setAttribute('aria-pressed', String(chemins));
   if (!choisie) choisir(null);
   afficherChemins();
+});
+
+// Pics nommés par l'IGN autour de Cannanot et rochers de la propriété, chargés au premier clic.
+let picsCharges = null;
+$('pics').addEventListener('click', () => {
+  pics = !pics;
+  $('pics').setAttribute('aria-pressed', String(pics));
+  if (!choisie) choisir(null);
+  picsCharges ??= fetch('pics.geojson').then(async (reponse) => {
+    if (!reponse.ok) throw new Error(`Pics : ${reponse.status}`);
+    ajouterPastilles((await reponse.json()).features, () => pics);
+    placerPastilles();
+  }).catch((e) => {
+    console.error(e);
+    picsCharges = null;
+    ficher("Les pics n'ont pas pu être chargés. Réessayez.");
+  });
+  placerPastilles();
 });
 
 $('batiments').addEventListener('click', () => {
