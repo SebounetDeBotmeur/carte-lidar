@@ -190,6 +190,9 @@
             <button id="pics" type="button" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path d="M2.500 19.500 9 7l4.200 8 2.300-4 6 8.500Z"/><path d="m7 11 2 1.500 2-1.500"/></svg>Pics et altitudes<i></i>
             </button>
+            <button id="histoire" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M3 19h18M5 19c0-6 3-10 7-10s7 4 7 10M9.500 19v-4.500h5V19"/></svg>Histoire et archéologie<i></i>
+            </button>
             <button id="cadastre" type="button" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path d="M4 5.500 20 4v15L4 20.500Z"/><path d="m11 5 .5 14.800M4 12.500l7.200-.7M11.300 9.500 20 8.700"/></svg>Cadastre<i></i>
             </button>
@@ -720,10 +723,13 @@ const DISTANCE_MAX_PASTILLES = 1500; // mètres
 const DISTANCE_MAX_PICS = 30000;
 const ICONES = {
   source: '<svg viewBox="0 0 24 24"><path d="M12 2.500c4.200 5.200 6.800 8.700 6.800 12.200a6.800 6.800 0 0 1-13.600 0c0-3.500 2.600-7 6.800-12.200Z"/></svg>',
+  archeo: '<svg viewBox="0 0 24 24"><path d="M2 19c1-7.500 5-12 10-12s9 4.500 10 12h-6.500v-5h-7v5Z"/></svg>',
+  histoire: '<svg viewBox="0 0 24 24"><path d="M10 2h4v4h4v4h-4v7h4v4H6v-4h4v-7H6V6h4Z"/></svg>',
   texte: '', // un nom seul, écrit sur le tracé
 };
 let chemins = true;
 let batiments = false; // éteints à l'ouverture, comme sur les captures de seb
+let histoire = false; // lieux historiques et archéologiques
 let pics = false; // noms et altitudes des pics rocheux
 let emprises = []; // polygones des bâtiments
 const pastilles = [];
@@ -905,10 +911,11 @@ function placerPastilles() {
   const placees = [];
   for (const p of pastilles) {
     const [x, y] = p.sol;
-    const { altitude, sommet } = p.properties;
+    const { altitude, sommet, sol } = p.properties;
+    const lointain = altitude ?? sol; // visible de loin, avec sa propre altitude
     let pied = null;
-    if (altitude) {
-      const z = (vue === VUES['3D'] && sommet) || altitude; // les rochers en 3D dépassent du relief
+    if (lointain) {
+      const z = (vue === VUES['3D'] && sommet) || lointain; // les rochers en 3D dépassent du relief
       if (p.visible() && !enDescente && distanceSol() < DISTANCE_MAX_PICS && picVisible(p, z)) pied = map.project([x, y, z]);
     } else {
       p.z = map.groundHeight(x, y) ?? p.z;
@@ -920,7 +927,7 @@ function placerPastilles() {
     p.taille ??= [p.element.offsetWidth, p.element.offsetHeight];
     const [l, h] = p.taille;
     // Le nom d'un bâtiment est au-dessus de son repère, une source est centrée sur sa goutte.
-    const decalage = altitude ? [-l / 2, -h] : !p.properties.icone ? [-l / 2, -h - 6] : p.properties.icone === 'source' ? [-13, -h / 2] : [-l / 2, -h / 2];
+    const decalage = altitude ? [-l / 2, -h] : !p.properties.icone ? [-l / 2, -h - 6] : p.properties.icone === 'texte' ? [-l / 2, -h / 2] : [-13, -h / 2];
     const coin = [Math.round(pied[0] + decalage[0]), Math.round(pied[1] + decalage[1])];
     p.element.style.transform = `translate(${coin[0]}px, ${coin[1]}px)`;
     placees.push({ p, pied, coin, l, h, d: Math.hypot(x - pos[0], y - pos[1]) });
@@ -985,7 +992,8 @@ function objetTouche(hit) {
     || null;
 }
 
-function decrire({ n, nom, surface, hauteur, altitude, note }) {
+function decrire({ n, nom, surface, hauteur, altitude, note, detail }) {
+  if (detail) return { titre: nom, detail };
   if (altitude) return { titre: nom ?? 'Rocher', detail: `Altitude : ${altitude} m${note ? `, ${note}` : ''}` };
   if (n) return { titre: `Chemin ${n}`, detail: nom.startsWith('Chemin ajouté') ? '' : nom };
   const details = [
@@ -1097,23 +1105,27 @@ $('chemins').addEventListener('click', () => {
   afficherChemins();
 });
 
-// Pics nommés par l'IGN, le cadastre de 1812 ou Cassini autour de Cannanot et rochers de la propriété, chargés au premier clic.
-let picsCharges = null;
-$('pics').addEventListener('click', () => {
-  pics = !pics;
-  $('pics').setAttribute('aria-pressed', String(pics));
-  if (!choisie) choisir(null);
-  picsCharges ??= fetch('pics.geojson').then(async (reponse) => {
-    if (!reponse.ok) throw new Error(`Pics : ${reponse.status}`);
-    ajouterPastilles((await reponse.json()).features, () => pics);
+// Calques de repères visibles de loin, chargés au premier clic : pics (IGN, cadastre de 1812, Cassini) et lieux historiques.
+function calqueLointain(id, erreur, lire, ecrire) {
+  let charge = null;
+  $(id).addEventListener('click', () => {
+    ecrire(!lire());
+    $(id).setAttribute('aria-pressed', String(lire()));
+    if (!choisie) choisir(null);
+    charge ??= fetch(`${id}.geojson`).then(async (reponse) => {
+      if (!reponse.ok) throw new Error(`${id} : ${reponse.status}`);
+      ajouterPastilles((await reponse.json()).features, lire);
+      placerPastilles();
+    }).catch((e) => {
+      console.error(e);
+      charge = null;
+      ficher(erreur);
+    });
     placerPastilles();
-  }).catch((e) => {
-    console.error(e);
-    picsCharges = null;
-    ficher("Les pics n'ont pas pu être chargés. Réessayez.");
   });
-  placerPastilles();
-});
+}
+calqueLointain('pics', "Les pics n'ont pas pu être chargés. Réessayez.", () => pics, (v) => { pics = v; });
+calqueLointain('histoire', "Les lieux historiques n'ont pas pu être chargés. Réessayez.", () => histoire, (v) => { histoire = v; });
 
 $('batiments').addEventListener('click', () => {
   batiments = !batiments;
