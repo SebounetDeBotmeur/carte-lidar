@@ -102,6 +102,11 @@
       /* Fiche de l'objet touché, et messages. */
       #bas { position: absolute; left: 50%; bottom: var(--bas); width: min(400px, calc(100% - 2 * var(--marge))); transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; }
       #fiche { display: flex; align-items: flex-start; gap: 12px; padding: 13px 10px 14px 18px; pointer-events: auto; -webkit-user-select: text; user-select: text; animation: monter 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+      #fiche:has(figure:not([hidden])) { flex-wrap: wrap; overflow: hidden; }
+      #fiche figure { flex: none; width: calc(100% + 28px); margin: -13px -10px 0 -18px; position: relative; }
+      #fiche img { display: block; width: 100%; height: min(240px, 28vh); object-fit: cover; background: rgba(0, 0, 0, 0.08); }
+      #fiche figcaption { padding: 7px 18px 0; font-size: 12px; line-height: 1.35; color: var(--discret); }
+      #fiche figcaption a { color: inherit; }
       #fiche div { flex: 1; min-width: 0; align-self: center; overflow-wrap: anywhere; }
       #fiche h2 { font-size: 17px; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; }
       #fiche p { color: var(--discret); max-height: 34vh; overflow: auto; }
@@ -216,6 +221,7 @@
       <p id="etat" class="verre" role="status" hidden></p>
       <div id="bas">
         <section id="fiche" class="verre" role="status" hidden>
+          <figure hidden><img alt=""><figcaption></figcaption></figure>
           <div><h2></h2><p></p></div>
           <button id="fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </section>
@@ -602,16 +608,30 @@ let touche = false; // une parcelle ou un chemin est décrit dans la fiche
 let etiquettes = [];
 let attente = 0;
 
-// Un message, ou la description d'un objet : { titre, detail }.
+// Un message, ou la description d'un objet : { titre, detail, photo }.
 const ficher = (contenu) => {
-  const { titre = '', detail = '' } = typeof contenu === 'string' ? { detail: contenu } : contenu;
+  const { titre = '', detail = '', photo } = typeof contenu === 'string' ? { detail: contenu } : contenu;
   const [h2, p] = $('fiche').querySelectorAll('h2, p');
   h2.textContent = titre;
   p.textContent = detail;
   h2.hidden = !titre;
   p.hidden = !detail;
+  montrerPhoto(photo);
   $('fiche').hidden = !titre && !detail;
 };
+
+// Photo d'un lieu, avec sa légende, son auteur (lien vers l'original) et sa licence.
+function montrerPhoto(photo) {
+  const cadre = $('fiche').querySelector('figure');
+  const image = cadre.querySelector('img');
+  cadre.hidden = !photo;
+  if (!photo) return image.removeAttribute('src');
+  image.onerror = () => { cadre.hidden = true; };
+  image.alt = photo.legende;
+  image.src = photo.fichier;
+  const lien = (texte, href) => Object.assign(document.createElement('a'), { textContent: texte, href, target: '_blank', rel: 'noreferrer' });
+  cadre.querySelector('figcaption').replaceChildren(`${photo.legende}. `, lien(photo.auteur, photo.lien), ', ', lien(photo.licence, photo.texteLicence), '.');
+}
 
 function choisir(parcelle) {
   if (choisie) map.removeFeatureState({ source: 'cadastre', id: choisie });
@@ -992,8 +1012,8 @@ function objetTouche(hit) {
     || null;
 }
 
-function decrire({ n, nom, surface, hauteur, altitude, note, detail }) {
-  if (detail) return { titre: nom, detail };
+function decrire({ n, nom, surface, hauteur, altitude, note, detail, photo }) {
+  if (detail) return { titre: nom, detail, photo: photo && JSON.parse(photo) };
   if (altitude) return { titre: nom ?? 'Rocher', detail: `Altitude : ${altitude} m${note ? `, ${note}` : ''}` };
   if (n) return { titre: `Chemin ${n}`, detail: nom.startsWith('Chemin ajouté') ? '' : nom };
   const details = [
