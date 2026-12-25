@@ -1267,6 +1267,7 @@ $('copier').addEventListener('click', async () => {
 
 // Mention exigée par la Licence Ouverte, ouverte et refermée par le bouton « i ».
 const SOURCES = 'Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Licence Ouverte Etalab 2.0. '
+  + 'Relevé LiDAR HD de Cannanot : vol du 12 janvier 2025. '
   + 'Lieux historiques : Inventaire du patrimoine de Bretagne, Société archéologique du Finistère. '
   + 'Cadastre : Parcellaire Express (PCI), IGN et DGFiP.';
 $('sources').addEventListener('click', () => {
@@ -1450,10 +1451,10 @@ const SCANS = {
   points: { nom: 'Points' },
 };
 const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', intensity: 'Intensité', returns: 'Échos', ortho: 'Photo' };
-const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor'].map((c) => [c, VUES.LiDAR.settings[c]]));
+const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure'].map((c) => [c, VUES.LiDAR.settings[c]]));
 const POINTS = {
   terrain: 'points', buildings: 'points', vegetation: 'points', quality: ORDINATEUR ? 'high' : 'auto', edl: true, budgetMB: ORDINATEUR ? 1024 : 384,
-  pointSize: 2.2, skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
+  pointSize: 1.7, skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
 };
 let scan = 'sol';
 let couleurPoints = 'classification';
@@ -1676,7 +1677,7 @@ function reglerBosses() {
   // Éteintes, les bosses s'effacent d'abord.
   const enPlace = vue !== lidar || (dossier === 'micro' && !bosses && !(bossesEnPlace === 'micro' && force > 0)) ? null : dossier;
   lidar.ombrage = enPlace ? ombrage : OMBRAGE;
-  Object.assign(lidar.settings, RELIEF, scan === 'points' ? { ...POINTS, colorMode: couleurPoints } : {
+  Object.assign(lidar.settings, RELIEF, scan === 'points' ? { ...POINTS, colorMode: couleurPoints, exposure: couleurPoints === 'ortho' ? 1.7 : 1.1 } : {
     colorMode: enPlace ? 'ortho' : 'shaded', // Douar ne charge ces carrés que dans ce mode
   });
   if (enPlace) contrasteVoulu = SCANS[scan].contraste ?? (enPlace === bossesEnPlace ? contrasteVoulu : 1);
