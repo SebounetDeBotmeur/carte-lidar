@@ -208,8 +208,8 @@ fn surface(s: Surface) -> vec3f {
   return clamp(mix(c * clair / l, clair * vec3f(0.96, 1.07, 0.76), ombre * 0.85), vec3f(0.0), vec3f(1.0));
 }`;
 
-// Relief LiDAR vert, à la demande de seb : sol de la vue 3D à l'intérieur de la propriété, la photo restant autour.
-// Même éclairage que la vue LiDAR, du vert profond au creux de la vallée au vert tendre sur les hauteurs.
+// Relief LiDAR en herbe, à la demande de seb : sol de la vue 3D à l'intérieur de la propriété, la photo restant autour.
+// Vert mesuré sur la photo des prés voisins, éclairage de la vue LiDAR adouci, vert un peu plus clair sur les hauteurs.
 // `s.world` se répète tous les 1024 m : la caméra est située par `situerSol`, dans le réglage carteOutline (F.carte.x),
 // que cette coloration n'emploie pas. Détail interne à Douar 0.9.4, à revoir si douar.js est mis à jour.
 const ORIGINE = [177500, 6830250]; // Lambert 93, au milieu de la propriété
@@ -236,6 +236,16 @@ fn dansPropriete(q: vec2f) -> bool {
   ${cotes.join('\n  ')}
   return d;
 }
+fn preHasard(p: vec2f) -> f32 {
+  let a = fract(p * vec2f(0.1031, 0.1130) + vec2f(0.17, 0.71));
+  let b = a + dot(a, a.yx + 33.33);
+  return fract((b.x + b.y) * b.x);
+}
+fn preBruit(p: vec2f) -> f32 {
+  let i = floor(p);
+  let u = smoothstep(vec2f(0.0), vec2f(1.0), p - i);
+  return mix(mix(preHasard(i), preHasard(i + vec2f(1.0, 0.0)), u.x), mix(preHasard(i + vec2f(0.0, 1.0)), preHasard(i + 1.0), u.x), u.y);
+}
 fn surface(s: Surface) -> vec3f {
   let repere = F.carte.x;
   if (repere < 1.0) { return solAutour(s); }
@@ -246,10 +256,14 @@ fn surface(s: Surface) -> vec3f {
   if (!dansPropriete(q)) { return solAutour(s); }
   let n = normalize(vec3f(s.normal.xy * 1.3, s.normal.z));
   let lumiere = clamp(0.72 + (dot(n, vec3f(-0.5, 0.5, 0.7071)) - 0.7071) * 0.8, 0.04, 1.0) / 0.72;
+  // Herbe : grandes nappes, puis touffes qui s'effacent avec la distance pour ne pas scintiller.
+  let nappes = 0.6 * preBruit(q / 38.0) + 0.4 * preBruit(q / 11.0 + 40.0) - 0.5;
+  let pres = 1.0 - smoothstep(120.0, 500.0, s.depth);
+  let touffes = (0.6 * preBruit(q / 1.7) + 0.4 * preBruit(q / 0.6 + 9.0) - 0.5) * pres;
   let h = clamp((s.world.z - 180.0) / 52.0, 0.0, 1.0);
-  let teinte = mix(mix(vec3f(0.12, 0.30, 0.20), vec3f(0.27, 0.46, 0.25), smoothstep(0.0, 0.5, h)), vec3f(0.62, 0.70, 0.42), smoothstep(0.4, 1.0, h));
-  let ombre = 1.0 - min(lumiere, 1.0);
-  return clamp(teinte * pow(lumiere, 1.5) + vec3f(0.0, 0.03, 0.07) * ombre, vec3f(0.0), vec3f(1.0));
+  let teinte = mix(vec3f(0.50, 0.60, 0.43), vec3f(0.565, 0.625, 0.475), clamp(h + nappes * 0.7, 0.0, 1.0));
+  let relief = 1.0 + (lumiere - 1.0) * 0.5;
+  return clamp(teinte * relief * (1.0 + 0.10 * nappes + 0.14 * touffes), vec3f(0.0), vec3f(1.0));
 }`;
 }
 
@@ -598,16 +612,9 @@ const NEON = [
   ['propriete', '#ffd9f7', 2, 1],
 ];
 async function chargerLimite() {
-  const reponse = await fetch('limite.geojson');
-  if (!reponse.ok) throw new Error(`Limite de propriété : ${reponse.status}`);
+  if (!limite) throw new Error('Limite de propriété absente');
   const dessous = ['batiments-fond', 'chemins-fond', 'precision'].find((id) => map.getLayer(id));
-  const limite = await reponse.json();
   map.addSource('propriete', { type: 'geojson', data: limite });
-  VUES['3D'].ombrage = solVert(limite.geometry.coordinates[0]);
-  if (vue === VUES['3D']) {
-    const erreurs = await map.setShader('terrain', vue.ombrage);
-    if (erreurs.length) console.error(erreurs);
-  }
   for (const [id, couleur, largeur, opacite] of NEON) {
     map.addLayer({
       id, type: 'line', source: 'propriete', drape: 'ground', interactive: false,
@@ -1026,6 +1033,9 @@ document.addEventListener('visibilitychange', garderEcranAllume);
 
 reglerFinesse(vue.finesse);
 accorderPage();
+// Lue avant la carte, car le sol de la vue 3D en dépend.
+const limite = await fetch('limite.geojson').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+if (limite) VUES['3D'].ombrage = solVert(limite.geometry.coordinates[0]);
 try {
   map = await DouarMap.create({
     container: 'carte',
