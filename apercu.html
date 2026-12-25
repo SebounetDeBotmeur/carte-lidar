@@ -617,7 +617,13 @@ fn post(p: Pixel) -> vec3f {
     if (n >= 5.0) { c = teinte / n; d = fond / n; break; }
   }
   if (d == 0.0) { return c; }
-  let force = C.edl.y;
+  // À partir de 2, ce sont les couleurs de la photo : ses ombres bleues sont ramenées au gris et éclaircies.
+  let photo = C.edl.y >= 2.0;
+  let force = C.edl.y - select(0.0, 2.0, photo);
+  if (photo) {
+    c = pow(max(c, vec3f(0.0)), vec3f(0.8));
+    c.b = min(c.b, 0.5 * (c.r + c.g));
+  }
   let metre = C.size.y / (2.0 * C.up.w * d); // pixels par mètre
   var creux = 0.0;
   var normale = vec3f(0.0);
@@ -1524,7 +1530,7 @@ const POINTS = () => ({
   colorMode: couleurPoints,
   exposure: couleurPoints === 'ortho' ? 2 : 1,
   pointSize: Number($('grosseur').value),
-  edlRadius: $('ombres').value / 100, // force du relief, voir LECTURE_POINTS
+  edlRadius: $('ombres').value / 100 + (couleurPoints === 'ortho' ? 2 : 0), // force du relief, plus 2 pour la photo, voir LECTURE_POINTS
   hiddenClasses: $('arbres').getAttribute('aria-pressed') === 'true' ? [65] : [65, 3, 4, 5],
 });
 let scan = 'sol';
