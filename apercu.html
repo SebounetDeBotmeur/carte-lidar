@@ -361,7 +361,7 @@ fn surface(s: Surface) -> vec3f {
   let teinte = mix(vec3f(0.933, 0.925, 0.886), select(vec3f(0.165, 0.408, 0.667), vec3f(0.839, 0.329, 0.110), v > 0.0), part);
   // L'image est déjà ombrée : seule la différence avec la lumière de départ s'y ajoute.
   let ombre = 0.62 + (t.g - 0.62) * mix(1.0, r.z, 0.3);
-  let jour = sol / gris(s, ${LUMIERE}.0);
+  let jour = clamp(sol / gris(s, ${LUMIERE}.0), 0.45, 1.2);
   return clamp(mix(vec3f(sol), teinte * (0.35 + 0.72 * ombre) * jour, t.a * r.y), vec3f(0.0), vec3f(1.0));
 }`;
 
