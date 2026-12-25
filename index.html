@@ -1100,7 +1100,7 @@ function arrondir(points) {
 }
 
 async function chargerChemins() {
-  const reponse = await fetch('chemins.geojson');
+  const reponse = await fetch('chemins.geojson', { cache: 'no-cache' });
   if (!reponse.ok) throw new Error(`Chemins : ${reponse.status}`);
   const { features } = await reponse.json();
   const lignes = features.filter((f) => f.geometry.type !== 'Point').map((f) => (f.geometry.type === 'LineString'
@@ -1134,7 +1134,7 @@ async function chargerChemins() {
 
 // Bâtiments : emprises de la BD TOPO, ou du plan de seb quand l'IGN ne les a pas.
 async function chargerBatiments() {
-  const reponse = await fetch('batiments.geojson');
+  const reponse = await fetch('batiments.geojson', { cache: 'no-cache' });
   if (!reponse.ok) throw new Error(`Bâtiments : ${reponse.status}`);
   const { features } = await reponse.json();
   emprises = features.filter((f) => f.geometry.type === 'Polygon');
@@ -1160,7 +1160,7 @@ async function chargerBatiments() {
 async function poserModele(objet3D) {
   const { id, ign, arbres = [], modele, position, cap } = objet3D;
   // Les rochers cacheraient le relief LiDAR, et tous les modèles cacheraient les points relevés.
-  const visible = () => vue === VUES['3D'] || (scan !== 'points' && !DECOR.includes(objet3D));
+  const visible = () => vue === VUES['3D'] || ((scan !== 'points' || (PLACEMENT && objet3D.nom === 'Moulin à vent')) && !DECOR.includes(objet3D));
   const objet = await map.addModel(`batiment-${id}`, {
     url: modele, position, bearing: cap, visible: visible(),
   });
@@ -1334,7 +1334,7 @@ const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
 async function chargerArbres() {
   for (const [id] of lots.flat()) cacherArbre(id, true);
-  const reponse = await fetch('arbres.json');
+  const reponse = await fetch('arbres.json', { cache: 'no-cache' });
   if (!reponse.ok) throw new Error(`Arbres : ${reponse.status}`);
   for (const [id] of await reponse.json()) cacherArbre(id, true);
 }
@@ -2116,7 +2116,7 @@ document.addEventListener('visibilitychange', garderEcranAllume);
 reglerFinesse(vue.finesse);
 accorderPage();
 // Lue avant la carte, car le sol de la vue 3D en dépend.
-const limite = await fetch('limite.geojson').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const limite = await fetch('limite.geojson', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 if (limite) VUES['3D'].ombrage = solVert(limite.geometry.coordinates[0]);
 try {
   map = await DouarMap.create({
