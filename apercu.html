@@ -317,6 +317,10 @@ fn surface(s: Surface) -> vec3f {
 }`;
 }
 
+// Couleur des chemins et des routes de l'IGN, la même à la demande de seb (chemins.geojson garde celles du plan).
+const COULEUR_CHEMINS = '#5a5f63';
+const COULEUR_EAU = '#4f93b8'; // cours d'eau de l'IGN, canal et bief
+
 // Arbres de la vue 3D : verts naturels par espèce, un peu nuancés par la photo, feuillage tacheté et bords irréguliers.
 // Un arbre surligné (outil ?arbres) garde sa couleur.
 const ARBRES = `
@@ -353,6 +357,13 @@ fn surface(s: Surface) -> vec3f {
   let feuillage = 1.0 + (0.4 * touffes + 0.35 * feuilles + 0.25 * fin - 0.5) * mix(0.35, 1.05, pres);
   let c = teinte * lumiere * feuillage * mix(vec3f(0.84, 0.95, 1.08), vec3f(1.07, 1.03, 0.88), jour);
   return clamp(c, vec3f(0.0), vec3f(1.0));
+}`;
+
+// Routes de l'IGN : la couleur des chemins, marquages clairs gardés.
+const ROUTES = `
+fn surface(s: Surface) -> vec3f {
+  let marque = smoothstep(0.55, 0.7, min(s.color.r, min(s.color.g, s.color.b)));
+  return mix(vec3f(${[1, 3, 5].map((i) => (parseInt(COULEUR_CHEMINS.slice(i, i + 2), 16) / 255).toFixed(3)).join(', ')}), s.color, marque);
 }`;
 
 // Toute l'image : ombres de contact (creux entre un pixel et ses voisins opposés), couleurs et contraste doux.
@@ -393,9 +404,6 @@ fn post(p: Pixel) -> vec3f {
   return min(c * vec3f(1.02, 1.0, 0.97), vec3f(1.0));
 }`;
 
-// Couleur des chemins et des routes de l'IGN, la même à la demande de seb (chemins.geojson garde celles du plan).
-const COULEUR_CHEMINS = '#5a5f63';
-const COULEUR_EAU = '#4f93b8'; // cours d'eau de l'IGN, canal et bief
 
 const VUES = {
   LiDAR: {
@@ -1234,7 +1242,7 @@ try {
     accessKey: CLE,
     ...(ELAGAGE ? DEPART_ELAGAGE : DESCENTE ? BRETAGNE.vue : DEPART),
     settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
-    shaders: { terrain: vue.ombrage, vegetation: ARBRES, post: FINITION },
+    shaders: { terrain: vue.ombrage, vegetation: ARBRES, roads: ROUTES, post: FINITION },
     keyboard: false,
   });
   window.__m = map; map.on('error', (e) => bloquer(e.code));
