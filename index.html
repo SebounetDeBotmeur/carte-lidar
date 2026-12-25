@@ -2192,6 +2192,7 @@ try {
       map.off('idle', passerAuLidar);
       if (vue !== VUES.LiDAR) $('choix').querySelector('button').click();
       $('analyse').classList.toggle('replie', TELEPHONE.matches);
+      montrerPlacement();
     };
     map.on('idle', passerAuLidar);
   }
