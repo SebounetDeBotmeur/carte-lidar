@@ -70,9 +70,21 @@
       #titre h1 { font-size: 21px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
       #titre p { margin-top: 2px; font-size: 13px; color: var(--discret); }
       #reglages { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
-      #choix { display: flex; padding: 3px; border-radius: 11px; background: rgb(22 33 28 / 0.08); }
+      #choix, #scans { display: flex; padding: 3px; border-radius: 11px; background: rgb(22 33 28 / 0.08); }
       #choix button { flex: 1; min-height: 34px; padding: 0 14px; border-radius: 8.5px; font-weight: 600; font-size: 14px; color: var(--discret); transition: background 0.2s, color 0.2s; }
       #choix button[aria-pressed='true'] { color: var(--encre); background: #fff; box-shadow: 0 1px 3px rgb(22 33 28 / 0.22); }
+      #scans { margin: 2px 0 6px; }
+      #scans button { flex: 1; width: auto; min-height: 32px; padding: 0 4px; border-radius: 8.5px; justify-content: center; font-weight: 600; font-size: 12.5px; color: var(--discret); }
+      #scans button[aria-pressed='true'] { color: var(--encre); background: #fff; box-shadow: 0 1px 3px rgb(22 33 28 / 0.22); }
+      #couleurs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 6px; }
+      #couleurs[hidden], #legende[hidden], #bosses[hidden] { display: none; }
+      #couleurs button { width: auto; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgb(22 33 28 / 0.08); }
+      #couleurs button[aria-pressed='true'] { color: #fff; background: var(--vert); }
+      #scans button::before, #couleurs button::before { display: none; }
+      #legende { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 8px 8px; line-height: 1.35; }
+      #legende span { display: inline-flex; align-items: center; gap: 5px; }
+      #legende span::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+      #legende b { flex: 1; min-width: 90px; height: 7px; align-self: center; border-radius: 4px; }
       #calques, #choix svg { display: none; }
       #analyse[hidden] { display: none; }
       .lignes button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 8px; border-radius: 11px; font-weight: 500; text-align: left; }
@@ -201,6 +213,9 @@
         <div id="reglages" class="verre">
           <div id="choix" role="group" aria-label="Fond de carte"></div>
           <div id="analyse" class="lignes" role="group" aria-label="Analyse du relief" hidden>
+            <div id="scans" class="segments" role="group" aria-label="Scan LiDAR"></div>
+            <div id="couleurs" role="group" aria-label="Couleur des points" hidden></div>
+            <p id="legende" class="curseurs" hidden></p>
             <button id="bosses" type="button" aria-pressed="true">
               <svg viewBox="0 0 24 24"><path d="M2.500 13c3.500 0 3.500-7 7-7s3.500 12 7 12 3-5 5-5"/><path d="M2.500 13h19" stroke-dasharray="1.500 3"/></svg>Bosses et creux<i></i>
             </button>
@@ -271,7 +286,7 @@
     </div>
 
     <script type="module">
-import { DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toL93, toWgs84, zonageLabels } from './douar.js';
+import { CLASSES, DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toL93, toWgs84, zonageLabels } from './douar.js';
 
 const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
 // L'adresse avec ?arbres ouvre le mode de suppression des arbres, vu de haut.
@@ -323,10 +338,8 @@ fn surface(s: Surface) -> vec3f {
 // Le même ombrage, coloré par les images de micro/ là où il y en a (rouge : écart au sol voisin, vert : ombrage). Elles
 // prennent la place de la photo aérienne dans Douar, voir brancherBosses. F.ortho, orthoTex et linearSampler sont
 // internes à Douar 0.9.4.
-const OMBRAGE_BOSSES = `${OMBRAGE.replace('fn surface', 'fn sansBosses')}
-fn surface(s: Surface) -> vec3f {
-  let r = reglages();
-  let sol = gris(s, r.x);
+const LIRE_IMAGES = `${OMBRAGE.replace('fn surface', 'fn sansBosses')}
+fn lire(s: Surface) -> vec4f { // alpha négatif : aucune image ici
   // L'image la plus fine qui contient ce point.
   var n = 99u;
   var cote = 1e9;
@@ -335,7 +348,7 @@ fn surface(s: Surface) -> vec3f {
     let ecart = max(abs(s.position.x - o.x), abs(s.position.y - o.y));
     if (o.w > 0.5 && o.z < cote && ecart < o.z * 0.4985) { n = l; cote = o.z; }
   }
-  if (n == 99u) { return vec3f(sol); }
+  if (n == 99u) { return vec4f(0.0, 0.0, 0.0, -1.0); }
   let o = F.ortho[n];
   let uv = vec2f((s.position.x - o.x) / o.z + 0.5, 0.5 - (s.position.y - o.y) / o.z);
   // De loin, un pixel de l'écran couvre plusieurs points de l'image, surtout dans le sens du regard : on en fait la moyenne.
@@ -353,6 +366,14 @@ fn surface(s: Surface) -> vec3f {
       t += 0.125 * (textureSampleLevel(orthoTex, linearSampler, uv + d + e, n, 0.0) + textureSampleLevel(orthoTex, linearSampler, uv + d - e, n, 0.0));
     }
   }
+  return t;
+}`;
+const OMBRAGE_BOSSES = `${LIRE_IMAGES}
+fn surface(s: Surface) -> vec3f {
+  let r = reglages();
+  let sol = gris(s, r.x);
+  let t = lire(s);
+  if (t.a < 0.0) { return vec3f(sol); }
   // De près, chaque point est comparé à un voisinage plus petit, à la mesure de ce que montre l'écran : les grandes pentes
   // s'effacent au profit des détails. La vue générale, en image 0, donne la moyenne alentour.
   var ecart = (t.r * 255.0 - 128.0) / 127.0;
@@ -376,6 +397,22 @@ fn surface(s: Surface) -> vec3f {
   let ombre = 0.62 + (t.g - 0.62) * mix(1.0, r.z, 0.3);
   let jour = clamp(sol / gris(s, ${LUMIERE}.0), 0.45, 1.2);
   return clamp(mix(vec3f(sol), teinte * (0.35 + 0.72 * ombre) * jour, t.a * r.y), vec3f(0.0), vec3f(1.0));
+}`;
+// Scans « Surface » et « Hauteur » : images de surface/ (rouge : hauteur au-dessus du sol, 45 m au plus ; vert : ombrage).
+// Le contraste sert ici de passage entre les deux : 0, surface grise ; 1, couleurs selon la hauteur.
+const RAMPE_HAUTEUR = [[0, '#d3d0c5'], [1.5, '#dcdaa4'], [6, '#9cc766'], [13, '#3a9a5a'], [21, '#f0c33c'], [30, '#d64a22']];
+const versRgb = (hexa) => [1, 3, 5].map((i) => (parseInt(hexa.slice(i, i + 2), 16) / 255).toFixed(3)).join(', ');
+const OMBRAGE_SURFACE = `${LIRE_IMAGES}
+fn surface(s: Surface) -> vec3f {
+  let r = reglages();
+  let sol = vec3f(gris(s, r.x));
+  let t = lire(s);
+  if (t.a < 0.0) { return sol; }
+  let haut = t.r * 45.0;
+  var teinte = vec3f(${versRgb(RAMPE_HAUTEUR[0][1])});
+  ${RAMPE_HAUTEUR.slice(1).map(([m, c], i) => `teinte = mix(teinte, vec3f(${versRgb(c)}), smoothstep(${RAMPE_HAUTEUR[i][0].toFixed(1)}, ${m.toFixed(1)}, haut));`).join('\n  ')}
+  let base = mix(vec3f(0.93, 0.925, 0.905), teinte, clamp(r.z, 0.0, 1.0));
+  return clamp(mix(sol, base * (0.3 + 0.95 * t.g), t.a * r.y), vec3f(0.0), vec3f(1.0));
 }`;
 
 // Sol de la vue 3D : éclaircit la photo des bois, très sombre, et retire le bleu de ses ombres.
@@ -997,7 +1034,8 @@ async function chargerBatiments() {
 // Bâtiment personnalisé : son modèle 3D remplace le volume de l'IGN et les arbres qui le traversent.
 async function poserModele(objet3D) {
   const { id, ign, arbres = [], modele, position, cap } = objet3D;
-  const visible = () => vue === VUES['3D'] || !DECOR.includes(objet3D); // les rochers cacheraient le relief LiDAR
+  // Les rochers cacheraient le relief LiDAR, et tous les modèles cacheraient les points relevés.
+  const visible = () => vue === VUES['3D'] || (scan !== 'points' && !DECOR.includes(objet3D));
   const objet = await map.addModel(`batiment-${id}`, {
     url: modele, position, bearing: cap, visible: visible(),
   });
@@ -1352,12 +1390,30 @@ async function descendre() {
   requestAnimationFrame(avancer);
 }
 
+const LEGENDES = {
+  hauteur: `Sol<b style="background: linear-gradient(90deg, ${RAMPE_HAUTEUR.map(([m, c]) => `${c} ${(m / 30) * 100}%`).join(', ')})"></b>30 m et plus`,
+  classification: [[2, 'Sol'], [3, 'Végétation basse'], [4, 'Moyenne'], [5, 'Haute'], [6, 'Bâtiment'], [9, 'Eau']]
+    .map(([code, nom]) => `<span style="--c: ${CLASSES.find((c) => c.code === code)?.color}">${nom}</span>`).join(''),
+  elevation: 'Du plus bas au plus haut de ce qui est affiché.',
+  intensity: "Force du retour laser : clair, la surface renvoie bien la lumière.",
+  returns: "Rang de l'écho : un même tir touche les feuilles, puis les branches, puis le sol.",
+  ortho: 'Points colorés par la photo aérienne.',
+};
+
 // Boutons et couleur des barres du téléphone selon la vue.
 function accorderPage() {
   $('vegetation').hidden = vue !== VUES['3D'];
   $('taille').hidden = vue !== VUES['3D'] || VUES['3D'].settings.vegetation === 'hidden';
   $('analyse').hidden = vue !== VUES.LiDAR;
-  $('teinte').hidden = !bosses;
+  for (const b of $('scans').children) b.setAttribute('aria-pressed', String(b.value === scan));
+  for (const b of $('couleurs').children) b.setAttribute('aria-pressed', String(b.value === couleurPoints));
+  $('couleurs').hidden = scan !== 'points';
+  $('bosses').hidden = scan !== 'sol';
+  $('teinte').hidden = !bosses || scan !== 'sol';
+  $('soleil').hidden = scan !== 'sol';
+  const legende = scan === 'hauteur' ? 'hauteur' : scan === 'points' ? couleurPoints : null;
+  $('legende').innerHTML = LEGENDES[legende] ?? '';
+  $('legende').hidden = !LEGENDES[legende];
   document.documentElement.style.setProperty('--fond', vue.fond);
   document.querySelector('meta[name="theme-color"]').content = vue.fond;
 }
@@ -1386,17 +1442,30 @@ function garderRelief() {
   };
 }
 
+// Scans du LiDAR HD de l'IGN, à la demande de seb. « Points » montre le relevé brut, tel que Douar le reçoit.
+const SCANS = {
+  sol: { nom: 'Sol nu', ombrage: OMBRAGE_BOSSES, dossier: 'micro' },
+  surface: { nom: 'Surface', ombrage: OMBRAGE_SURFACE, dossier: 'surface', contraste: 0 },
+  hauteur: { nom: 'Hauteur', ombrage: OMBRAGE_SURFACE, dossier: 'surface', contraste: 1 },
+  points: { nom: 'Points' },
+};
+const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', intensity: 'Intensité', returns: 'Échos', ortho: 'Photo' };
+const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB'].map((c) => [c, VUES.LiDAR.settings[c]]));
+const POINTS = { terrain: 'points', buildings: 'points', vegetation: 'points', quality: 'auto', edl: true, budgetMB: ORDINATEUR ? 768 : 384 };
+let scan = 'sol';
+let couleurPoints = 'classification';
+
 // Bosses et creux, à la demande de seb : chaque point est comparé au sol des 20 m alentour, d'après le LiDAR HD de l'IGN.
 // Images de 1000 points de côté, nommées par finesse, colonne et rangée depuis le sud-ouest : 0,5 m ou 1 m par point, et une
 // vue générale à 2 m. Dans chacune, l'écart au sol voisin en haut et l'ombrage en bas.
 const BOSSES = { ouest: 176000, sud: 6828500, est: 181000, nord: 6832000, fondu: 120 };
 let bosses = true; // le bouton est allumé
 let intensite = 0.26; // réglée au curseur, départ choisi par seb
-let bossesEnPlace = false; // les images remplacent la photo aérienne dans Douar
+let bossesEnPlace = null; // dossier des images qui remplacent la photo aérienne dans Douar : micro, surface ou aucun
 const imagesBosses = new Map();
 // Écart en rouge, ombrage en vert.
 async function lireBosses(nom) {
-  const r = await fetch(`micro/${nom}.webp`);
+  const r = await fetch(`${nom}.webp`);
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const image = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none' });
   const [l, h] = [image.width, image.height / 2];
@@ -1421,23 +1490,23 @@ function imageBosses(nom) {
   image.catch(() => imagesBosses.delete(nom));
   imagesBosses.set(nom, image);
   // Les plus anciennes sont oubliées : 4 Mo chacune une fois ouvertes.
-  for (const cle of [...imagesBosses.keys()].filter((c) => c !== 'ensemble').slice(0, -10)) imagesBosses.delete(cle);
+  for (const cle of [...imagesBosses.keys()].filter((c) => !c.endsWith('ensemble')).slice(0, -10)) imagesBosses.delete(cle);
   return image;
 }
 // Carré de 1024 points autour d'une case : 12 points de marge de chaque côté, pour que les cases se rejoignent sans trait.
 const caseBosses = (k, i, j) => {
   const cote = 500 * 2 ** k;
-  return { cle: `${k}-${i}-${j}`, k, i, j, x: BOSSES.ouest + (i + 0.5) * cote, y: BOSSES.sud + (j + 0.5) * cote, etendue: 512 * 2 ** k };
+  return { cle: `${bossesEnPlace}/${k}-${i}-${j}`, dossier: bossesEnPlace, k, i, j, x: BOSSES.ouest + (i + 0.5) * cote, y: BOSSES.sud + (j + 0.5) * cote, etendue: 512 * 2 ** k };
 };
-const FOND_BOSSES = { cle: 'fond', k: 9, x: (BOSSES.ouest + BOSSES.est) / 2, y: (BOSSES.sud + BOSSES.nord) / 2, etendue: 5120 };
-async function dessinerBosses({ k, x, y, etendue }) {
+const fondBosses = (dossier) => ({ cle: `${dossier}/fond`, dossier, k: 9, x: (BOSSES.ouest + BOSSES.est) / 2, y: (BOSSES.sud + BOSSES.nord) / 2, etendue: 5120 });
+async function dessinerBosses({ dossier, k, x, y, etendue }) {
   const { ouest, sud, est, nord, fondu } = BOSSES;
   const [x0, y1, e] = [x - etendue / 2, y + etendue / 2, 1024 / etendue];
   const g = new OffscreenCanvas(1024, 1024).getContext('2d');
   g.imageSmoothingQuality = 'high';
   const poser = (image, gauche, haut, l, h) => g.drawImage(image, (gauche - x0) * e, (y1 - haut) * e, l * e, h * e);
   if (k > 1) {
-    poser(await imageBosses('ensemble'), ouest, nord, est - ouest, nord - sud);
+    poser(await imageBosses(`${dossier}/ensemble`), ouest, nord, est - ouest, nord - sud);
   } else {
     const cote = 500 * 2 ** k;
     const plage = (debut, origine, fin) => {
@@ -1446,7 +1515,7 @@ async function dessinerBosses({ k, x, y, etendue }) {
       return Array.from({ length: Math.max(0, a - de + 1) }, (_, n) => de + n);
     };
     const cases = plage(x0, ouest, est).flatMap((i) => plage(y1 - etendue, sud, nord).map((j) => [i, j]));
-    const images = await Promise.all(cases.map(([i, j]) => imageBosses(`${k}-${i}-${j}`)));
+    const images = await Promise.all(cases.map(([i, j]) => imageBosses(`${dossier}/${k}-${i}-${j}`)));
     cases.forEach(([i, j], n) => poser(images[n], ouest + i * cote, sud + (j + 1) * cote, cote, cote));
   }
   // Les bords du relevé se fondent dans le relief gris.
@@ -1510,7 +1579,7 @@ let mesureBosses = null;
 let contrasteVoulu = 1;
 async function ajusterContraste(points) {
   const [l, h] = [625, 437]; // 8 m par point
-  mesureBosses ??= imageBosses('ensemble').then((image) => {
+  mesureBosses ??= imageBosses('micro/ensemble').then((image) => {
     const g = new OffscreenCanvas(l, h).getContext('2d', { willReadFrequently: true });
     g.drawImage(image, 0, 0, l, h);
     return g.getImageData(0, 0, l, h).data;
@@ -1521,7 +1590,7 @@ async function ajusterContraste(points) {
     const j = Math.min(h - 1, Math.floor(((BOSSES.nord - y) / 3500) * h));
     return Math.abs(donnees[(j * l + i) * 4] - 128) / 127;
   }).sort((a, b) => a - b);
-  if (ecarts.length < 20) return;
+  if (ecarts.length < 20 || bossesEnPlace !== 'micro') return;
   contrasteVoulu = Math.min(3.5, Math.max(0.8, 0.8 / Math.max(ecarts[Math.floor(ecarts.length * 0.9)], 0.05)));
   if (!glisse && Math.abs(contrasteVoulu - contraste) > 0.08) glisserContraste();
 }
@@ -1555,23 +1624,23 @@ function brancherBosses() {
     return t;
   };
   // Une photo encore en route quand les bosses s'allument ne doit pas prendre leur place.
-  renderer.uploadOrtho = function (n, image, bosse = false) { if (bosse === bossesEnPlace) uploadOrtho.call(this, n, image); };
+  renderer.uploadOrtho = function (n, image, bosse = false) { if (bosse === !!bossesEnPlace) uploadOrtho.call(this, n, image); };
 }
 async function chargerBosses() {
   if (chargeBosses) return;
   chargeBosses = true;
   try {
     while (bossesEnPlace) {
-      const voulues = [FOND_BOSSES, ...bossesVoulues];
+      const voulues = [fondBosses(bossesEnPlace), ...bossesVoulues];
       const suivante = voulues.find((c) => !places.some((p) => p.carre?.cle === c.cle));
       if (!suivante) { bossesPretes = true; break; }
       const image = await dessinerBosses(suivante);
-      const garder = new Set([FOND_BOSSES, ...bossesVoulues].map((c) => c.cle));
+      const garder = new Set([fondBosses(bossesEnPlace), ...bossesVoulues].map((c) => c.cle));
       if (bossesEnPlace && garder.has(suivante.cle)) {
         // La case remplacée : une place vide, sinon une case hors du cadre, sinon la plus grande.
         const libres = places.map((p, n) => ({ n, c: p.carre })).filter(({ n, c }) => n > 0 && !(c && garder.has(c.cle)));
         const utile = (c) => (c && bossesVoulues.some((v) => Math.abs(v.x - c.x) < (v.etendue + c.etendue) / 2.1 && Math.abs(v.y - c.y) < (v.etendue + c.etendue) / 2.1) ? 1 : 0);
-        const n = suivante === FOND_BOSSES ? 0 : libres.sort((a, b) => utile(a.c) - utile(b.c))[0].n;
+        const n = suivante.k === 9 ? 0 : libres.sort((a, b) => utile(a.c) - utile(b.c))[0].n;
         map.ortho.renderer.uploadOrtho(n, image, true);
         places[n].carre = suivante;
         map.ortho.onChange?.();
@@ -1595,23 +1664,34 @@ function cadrerBosses() {
     bossesVoulues = casesUtiles(points);
     bossesPretes = false;
     chargerBosses();
-    ajusterContraste(points).catch((e) => console.warn('bosses', e));
+    if (bossesEnPlace === 'micro') ajusterContraste(points).catch((e) => console.warn('bosses', e));
   }, 200);
 }
 function reglerBosses() {
   const lidar = VUES.LiDAR;
-  const enPlace = vue === lidar && (bosses || (bossesEnPlace && force > 0)); // éteintes, elles s'effacent d'abord
-  lidar.ombrage = enPlace ? OMBRAGE_BOSSES : OMBRAGE;
-  lidar.settings.colorMode = enPlace ? 'ortho' : 'shaded'; // Douar ne charge ces carrés que dans ce mode
-  if (enPlace === bossesEnPlace) return;
+  const { ombrage = OMBRAGE, dossier = null } = SCANS[scan];
+  // Éteintes, les bosses s'effacent d'abord.
+  const enPlace = vue !== lidar || (dossier === 'micro' && !bosses && !(bossesEnPlace === 'micro' && force > 0)) ? null : dossier;
+  lidar.ombrage = enPlace ? ombrage : OMBRAGE;
+  Object.assign(lidar.settings, RELIEF, scan === 'points' ? { ...POINTS, colorMode: couleurPoints } : {
+    colorMode: enPlace ? 'ortho' : 'shaded', // Douar ne charge ces carrés que dans ce mode
+  });
+  if (enPlace) contrasteVoulu = SCANS[scan].contraste ?? (enPlace === bossesEnPlace ? contrasteVoulu : 1);
+  if (enPlace === bossesEnPlace) {
+    if (enPlace && !glisse) glisserContraste();
+    return;
+  }
   bossesEnPlace = enPlace;
+  contraste = contrasteVoulu;
   force = 0;
+  tourBosses++;
   for (const carre of map.ortho.levels) Object.assign(carre, { center: null, src: null });
   for (const place of places) place.carre = null;
+  bossesVoulues = [];
   bossesPretes = false;
   if (!enPlace) return;
   cadrerBosses();
-  teinterVers(intensite);
+  teinterVers(enPlace === 'micro' ? intensite : 1);
 }
 // Les couleurs montent ou s'effacent peu à peu, une fois les images proches arrivées (3 s au plus).
 const DUREE_BOSSES = 2600;
@@ -1637,6 +1717,20 @@ async function teinterVers(but) {
     };
     requestAnimationFrame(avancer);
   });
+}
+for (const [groupe, choix, choisirUn] of [
+  ['scans', Object.entries(SCANS).map(([cle, { nom }]) => [cle, nom]), (cle) => { scan = cle; }],
+  ['couleurs', Object.entries(COULEURS_POINTS), (cle) => { couleurPoints = cle; }],
+]) {
+  for (const [value, textContent] of choix) {
+    const bouton = Object.assign(document.createElement('button'), { type: 'button', value, textContent });
+    bouton.addEventListener('click', () => {
+      if (bouton.getAttribute('aria-pressed') === 'true') return;
+      choisirUn(value);
+      changerVue(vue);
+    });
+    $(groupe).append(bouton);
+  }
 }
 $('bosses').addEventListener('click', async () => {
   bosses = !bosses;
