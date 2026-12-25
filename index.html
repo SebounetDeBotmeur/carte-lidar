@@ -89,9 +89,10 @@
       .curseurs[hidden] { display: none; }
       .curseurs p { display: flex; align-items: center; gap: 8px; }
       .curseurs input { flex: 1; min-width: 0; height: 28px; margin: 0; accent-color: var(--vert); cursor: pointer; }
-      #teinte { padding: 0 8px 6px 42px; }
+      #teinte, #taille { padding: 0 8px 6px 42px; }
+      #taille output { width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
       #teinte b { flex: 1; height: 7px; border-radius: 4px; background: linear-gradient(90deg, #2a68aa, #eeece2 50%, #d6541c); }
-      #teinte label { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+      #teinte label, #taille label { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
       #soleil { position: relative; display: flex; gap: 12px; padding: 11px 8px 6px; }
       #soleil::before { content: ''; position: absolute; top: 0; left: 42px; right: 8px; height: 0.5px; background: var(--filet); }
       #soleil div { flex: 1; min-width: 0; }
@@ -219,6 +220,9 @@
             <button id="vegetation" type="button" aria-pressed="true" hidden>
               <svg viewBox="0 0 24 24"><path d="M12 21v-8m0 3.500 3-2.500M12 15l-2.500-2"/><path d="M8 17.500a5 5 0 0 1-2.200-9.200 6.300 6.300 0 0 1 12.400 0A5 5 0 0 1 16 17.500Z"/></svg>Végétation<i></i>
             </button>
+            <div id="taille" class="curseurs" hidden>
+              <label>Hauteur<input id="hauteur" type="range" min="25" max="200" step="5" value="100" /><output for="hauteur">100 %</output></label>
+            </div>
             <button id="batiments" type="button" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path d="M3.500 11.500 12 4l8.500 7.500"/><path d="M6 9.500V20h12V9.500"/><path d="M10 20v-5.500h4V20"/></svg>Bâtiments<i></i>
             </button>
@@ -284,6 +288,15 @@ const BRETAGNE = ORDINATEUR
   : { vue: { target: [255000, 6720500, 0], distance: 742000, bearing: 6.9, pitch: -85.2 }, photos: [6, 7, 8] };
 const DUREE_DESCENTE = 7000; // ms
 const DUREE_POUSSE = 5000; // ms, les arbres apparaissent et grandissent après la descente
+// Douar 0.9.4 élargit les arbres autant qu'il les grandit : plus hauts, ils couvriraient les bâtiments. Au-delà de leur taille
+// mesurée, on les laisse surtout monter. Texte interne à Douar, à revoir si douar.js est mis à jour ; sans lui, rien ne change.
+const { createShaderModule } = globalThis.GPUDevice?.prototype ?? {};
+if (createShaderModule) {
+  GPUDevice.prototype.createShaderModule = function (options) {
+    const code = options.code.replace('bitcast<f32>(b.x) * F.trees.x *', 'bitcast<f32>(b.x) * min(F.trees.x, pow(F.trees.x, 0.3)) *');
+    return createShaderModule.call(this, { ...options, code });
+  };
+}
 const DUREE_POUSSE_BOUTON = 2500; // ms, avec le bouton « Végétation »
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
@@ -1273,11 +1286,12 @@ const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // Végétation progressive, à la demande de seb : 0 = sous le sol, 1 = tous les arbres à leur taille.
 let pousse = 1;
+let hauteurArbres = 1; // réglée au curseur, 1 = hauteur mesurée par le LiDAR
 let tourPousse = 0; // une animation plus récente arrête la précédente
 function reglerPousse(part) {
   pousse = part;
   const p = part * part * (3 - 2 * part);
-  map.set({ treeDensity: Math.min(1, p * 2.5), treeScale: 0.25 + 0.75 * Math.max(0, (p - 0.15) / 0.85) });
+  map.set({ treeDensity: Math.min(1, p * 2.5), treeScale: hauteurArbres * (0.25 + 0.75 * Math.max(0, (p - 0.15) / 0.85)) });
 }
 
 // Renvoie faux si une autre animation a pris la suite.
@@ -1340,6 +1354,7 @@ async function descendre() {
 // Boutons et couleur des barres du téléphone selon la vue.
 function accorderPage() {
   $('vegetation').hidden = vue !== VUES['3D'];
+  $('taille').hidden = vue !== VUES['3D'] || VUES['3D'].settings.vegetation === 'hidden';
   $('analyse').hidden = vue !== VUES.LiDAR;
   $('teinte').hidden = !bosses;
   document.documentElement.style.setProperty('--fond', vue.fond);
@@ -1661,12 +1676,19 @@ function changerVue(nouvelle) {
   for (const m of modeles) m.objet.setVisible(m.visible());
 }
 
+$('hauteur').addEventListener('input', () => {
+  hauteurArbres = $('hauteur').value / 100;
+  $('taille').querySelector('output').textContent = `${$('hauteur').value} %`;
+  reglerPousse(pousse);
+});
+
 // La végétation ne se règle qu'en 3D ; le choix est gardé quand on change de vue.
 $('vegetation').addEventListener('click', () => {
   const { settings } = VUES['3D'];
   const visible = settings.vegetation === 'hidden';
   settings.vegetation = visible ? PRESETS.lod1.vegetation : 'hidden';
   $('vegetation').setAttribute('aria-pressed', String(visible));
+  accorderPage();
   if (visible) map.set({ vegetation: settings.vegetation });
   faireVarierPousse(visible ? 1 : 0, DUREE_POUSSE_BOUTON).then((finie) => {
     if (finie && !visible) map.set({ vegetation: 'hidden' });
