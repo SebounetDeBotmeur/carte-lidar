@@ -641,7 +641,7 @@ fn post(p: Pixel) -> vec3f {
   }
   // Lumière du nord-ouest, comme sur une carte en relief.
   let jour = dot(normalize(normale + vec3f(0.0, 0.0, 0.001)), normalize(vec3f(-0.6, 0.6, 0.75)));
-  let clarte = (0.45 + 0.85 * clamp(jour, 0.0, 1.0)) * exp(-0.75 * creux);
+  let clarte = (0.42 + 0.8 * clamp(jour, 0.0, 1.0)) * exp(-0.65 * creux);
   return clamp(c * mix(1.0, clarte, force), vec3f(0.0), vec3f(1.0));
 }`;
 
@@ -1522,7 +1522,7 @@ const POINTS = () => ({
   terrain: 'points', buildings: 'points', vegetation: 'points', quality: ORDINATEUR ? 'high' : 'auto', budgetMB: ORDINATEUR ? 1024 : 384,
   skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
   colorMode: couleurPoints,
-  exposure: couleurPoints === 'ortho' ? 1.7 : 1.1,
+  exposure: couleurPoints === 'ortho' ? 2 : 1,
   pointSize: Number($('grosseur').value),
   edlRadius: $('ombres').value / 100, // force du relief, voir LECTURE_POINTS
   hiddenClasses: $('arbres').getAttribute('aria-pressed') === 'true' ? [65] : [65, 3, 4, 5],
