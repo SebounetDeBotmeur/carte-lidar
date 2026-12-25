@@ -200,16 +200,16 @@
         <div id="reglages" class="verre">
           <div id="choix" role="group" aria-label="Fond de carte"></div>
           <div id="analyse" class="lignes" role="group" aria-label="Analyse du relief" hidden>
-            <button id="bosses" type="button" aria-pressed="false">
+            <button id="bosses" type="button" aria-pressed="true">
               <svg viewBox="0 0 24 24"><path d="M2.500 13c3.500 0 3.500-7 7-7s3.500 12 7 12 3-5 5-5"/><path d="M2.500 13h19" stroke-dasharray="1.500 3"/></svg>Bosses et creux<i></i>
             </button>
             <div id="teinte" class="curseurs" hidden>
               <p><span>Creux</span><b></b><span>Bosse</span></p>
-              <label>Intensité<input id="intensite" type="range" min="0" max="100" value="100" /></label>
+              <label>Intensité<input id="intensite" type="range" min="0" max="100" value="26" /></label>
             </div>
             <div id="soleil" class="curseurs">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.600 5.600 7 7m10 10 1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/></svg>
-              <div><p>Lumière<span id="vent">Nord-ouest</span></p><input id="lumiere" type="range" min="-180" max="180" step="5" value="0" aria-label="Direction de la lumière" aria-valuetext="Nord-ouest" /></div>
+              <div><p>Lumière<span id="vent">Sud-est</span></p><input id="lumiere" type="range" min="-180" max="180" step="5" value="180" aria-label="Direction de la lumière" aria-valuetext="Sud-est" /></div>
             </div>
           </div>
           <button id="calques" type="button" aria-expanded="false" aria-controls="couches">
@@ -288,7 +288,7 @@ const DUREE_POUSSE_BOUTON = 2500; // ms, avec le bouton « Végétation »
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
 
-// Ombrage gris du sol, éclairé à 45° de haut depuis l'azimut du curseur « Lumière » (nord-ouest au départ).
+// Ombrage gris du sol, éclairé à 45° de haut depuis l'azimut du curseur « Lumière » (nord-ouest au milieu).
 // Les curseurs passent par le réglage carteOutline (F.carte.x), comme la position dans solVert : voir situerSol.
 const LUMIERE = 315;
 const OMBRAGE = `
@@ -389,7 +389,7 @@ function situerSol() {
     : loin ? 0 : 1 + (cx + 500) * 1001 + (cy + 500);
   if (map.settings.carteOutline !== repere) map.set({ carteOutline: repere });
 }
-let azimut = LUMIERE; // direction d'où vient la lumière sur la vue LiDAR, en degrés
+let azimut = 135; // direction d'où vient la lumière sur la vue LiDAR, en degrés ; sud-est au départ, choix de seb
 let contraste = 1; // des bosses et creux, ajusté à ce qui est à l'écran
 let force = 0; // part des couleurs de bosses et creux en ce moment, de 0 à 1
 function solVert(anneau) {
@@ -536,6 +536,7 @@ const VUES = {
     pitch: -89,
     fond: '#c8c8c8', // couleur des barres du téléphone, accordée à la vue
     ombrage: OMBRAGE,
+    chemins: false, // éteints au départ sur cette vue, choix de seb
     finesse: 2,
     settings: {
       ...DEFAULT_SETTINGS,
@@ -559,6 +560,7 @@ const VUES = {
     },
   },
   '3D': {
+    chemins: true,
     pitch: -35,
     fond: '#b9d0df',
     ombrage: SOL_CLAIR,
@@ -949,6 +951,7 @@ async function chargerChemins() {
   tracer('chemins-bord', chemin, auSol('#efe9da', ['+', ['get', 'metres'], 0.7], 0.6));
   tracer('chemins-loin', chemin, { 'line-color': COULEUR_CHEMINS, 'line-width': 1.6 });
   tracer('chemins', chemin, auSol(COULEUR_CHEMINS, ['get', 'metres']), true);
+  if (!chemins) afficherChemins(); // la vue a pu changer pendant le chargement
   ajouterPastilles(features, () => chemins);
   afficherChemins();
 }
@@ -1226,11 +1229,15 @@ $('fermer').addEventListener('click', () => {
   if (ELAGAGE) montrerElagage();
 });
 
-$('chemins').addEventListener('click', () => {
-  chemins = !chemins;
+function montrerChemins(visibles) {
+  if (visibles === chemins) return;
+  chemins = visibles;
   $('chemins').setAttribute('aria-pressed', String(chemins));
   if (!choisie) choisir(null);
   afficherChemins();
+}
+$('chemins').addEventListener('click', () => {
+  montrerChemins(!chemins);
 });
 
 // Calques de repères visibles de loin, chargés au premier clic : pics (IGN, cadastre de 1812, Cassini) et lieux historiques.
@@ -1367,8 +1374,8 @@ function garderRelief() {
 // Images de 1000 points de côté, nommées par finesse, colonne et rangée depuis le sud-ouest : 0,5 m ou 1 m par point, et une
 // vue générale à 2 m. Dans chacune, l'écart au sol voisin en haut et l'ombrage en bas.
 const BOSSES = { ouest: 176000, sud: 6828500, est: 181000, nord: 6832000, fondu: 120 };
-let bosses = false; // le bouton est allumé
-let intensite = 1; // réglée au curseur
+let bosses = true; // le bouton est allumé
+let intensite = 0.26; // réglée au curseur, départ choisi par seb
 let bossesEnPlace = false; // les images remplacent la photo aérienne dans Douar
 const imagesBosses = new Map();
 // Écart en rouge, ombrage en vert.
@@ -1640,7 +1647,9 @@ $('lumiere').addEventListener('input', () => {
 
 // L'angle de la caméra ne change pas, à la demande de seb.
 function changerVue(nouvelle) {
+  vue.chemins = chemins;
   vue = nouvelle;
+  montrerChemins(vue.chemins);
   reglerBosses();
   reglerFinesse(vue.finesse);
   map.set(vue.settings);
