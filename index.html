@@ -77,7 +77,10 @@
       #scans button { flex: 1; width: auto; min-height: 32px; padding: 0 4px; border-radius: 8.5px; justify-content: center; font-weight: 600; font-size: 12.5px; color: var(--discret); }
       #scans button[aria-pressed='true'] { color: var(--encre); background: #fff; box-shadow: 0 1px 3px rgb(22 33 28 / 0.22); }
       #couleurs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 6px; }
-      #couleurs[hidden], #legende[hidden], #bosses[hidden] { display: none; }
+      #couleurs[hidden], #legende[hidden], #bosses[hidden], #arbres[hidden] { display: none; }
+      #nuage { display: flex; gap: 14px; padding: 2px 8px 4px; }
+      #nuage label { flex: 1; min-width: 0; }
+      #nuage input { display: block; width: 100%; }
       #couleurs button { width: auto; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgb(22 33 28 / 0.08); }
       #couleurs button[aria-pressed='true'] { color: #fff; background: var(--vert); }
       #scans button::before, #couleurs button::before { display: none; }
@@ -216,6 +219,13 @@
             <div id="scans" class="segments" role="group" aria-label="Scan LiDAR"></div>
             <div id="couleurs" role="group" aria-label="Couleur des points" hidden></div>
             <p id="legende" class="curseurs" hidden></p>
+            <div id="nuage" class="curseurs" hidden>
+              <label>Taille des points<input id="grosseur" type="range" min="0.6" max="4" step="0.1" value="1.8" /></label>
+              <label>Relief<input id="ombres" type="range" min="0" max="100" value="60" /></label>
+            </div>
+            <button id="arbres" type="button" aria-pressed="true" hidden>
+              <svg viewBox="0 0 24 24"><path d="M12 21v-5"/><path d="m12 3-6 8h3l-4 5h14l-4-5h3Z"/></svg>Arbres<i></i>
+            </button>
             <button id="bosses" type="button" aria-pressed="true">
               <svg viewBox="0 0 24 24"><path d="M2.500 13c3.500 0 3.500-7 7-7s3.500 12 7 12 3-5 5-5"/><path d="M2.500 13h19" stroke-dasharray="1.500 3"/></svg>Bosses et creux<i></i>
             </button>
@@ -580,6 +590,60 @@ fn post(p: Pixel) -> vec3f {
   return min(c * vec3f(1.02, 1.0, 0.97), vec3f(1.0));
 }`;
 
+
+// Vue « Points » du LiDAR : les trous entre les points sont bouchés avec leurs voisins, puis le relief est éclairé et creusé
+// d'après la profondeur. C est interne à Douar 0.9.4 ; C.edl.y y porte la force du relief (réglage edlRadius, libre quand
+// edl est éteint).
+const LECTURE_POINTS = `
+const TOUR = array<vec2f, 8>(vec2f(1.0, 0.0), vec2f(0.707, 0.707), vec2f(0.0, 1.0), vec2f(-0.707, 0.707), vec2f(-1.0, 0.0), vec2f(-0.707, -0.707), vec2f(0.0, -1.0), vec2f(0.707, -0.707));
+fn lieu(q: vec2f, d: f32) -> vec3f { // position depuis la caméra
+  let n = q / C.size.xy * 2.0 - 1.0;
+  return (C.fwd.xyz + C.right.xyz * C.right.w * n.x - C.up.xyz * C.up.w * n.y) * d;
+}
+fn post(p: Pixel) -> vec3f {
+  var c = p.color;
+  var d = p.depth;
+  // Un trou : la plupart des voisins sont nettement devant. Il prend leur couleur.
+  let ici = select(d, 1e9, d == 0.0);
+  for (var e = 1; e < 4; e++) {
+    var n = 0.0;
+    var teinte = vec3f(0.0);
+    var fond = 0.0;
+    for (var i = 0; i < 8; i++) {
+      let q = p.pixel + TOUR[i] * f32(e) * 1.5;
+      let v = sceneDepth(q);
+      if (v > 0.0 && v < ici * 0.985 - 0.3) { n += 1.0; teinte += sceneColor(q); fond += v; }
+    }
+    if (n >= 5.0) { c = teinte / n; d = fond / n; break; }
+  }
+  if (d == 0.0) { return c; }
+  let force = C.edl.y;
+  let metre = C.size.y / (2.0 * C.up.w * d); // pixels par mètre
+  var creux = 0.0;
+  var normale = vec3f(0.0);
+  for (var e = 0; e < 3; e++) {
+    let px = clamp(select(select(9.0, 3.0, e == 1), 1.0, e == 0) * metre, 2.0 + 3.0 * f32(e), 60.0);
+    let portee = px / metre;
+    var o = 0.0;
+    var v: array<f32, 8>;
+    for (var i = 0; i < 8; i++) {
+      let n = sceneDepth(p.pixel + TOUR[i] * px);
+      v[i] = select(n, d, n == 0.0);
+      let ecart = (d - v[i]) / portee;
+      o += clamp(ecart, -1.0, 1.0) * (1.0 - smoothstep(4.0, 12.0, ecart));
+    }
+    creux += o / 8.0;
+    if (e > 0) {
+      let a = lieu(p.pixel + TOUR[0] * px, clamp(v[0], d - 2.0 * portee, d + 2.0 * portee)) - lieu(p.pixel + TOUR[4] * px, clamp(v[4], d - 2.0 * portee, d + 2.0 * portee));
+      let b = lieu(p.pixel + TOUR[6] * px, clamp(v[6], d - 2.0 * portee, d + 2.0 * portee)) - lieu(p.pixel + TOUR[2] * px, clamp(v[2], d - 2.0 * portee, d + 2.0 * portee));
+      normale += normalize(cross(a, b));
+    }
+  }
+  // Lumière du nord-ouest, comme sur une carte en relief.
+  let jour = dot(normalize(normale + vec3f(0.0, 0.0, 0.001)), normalize(vec3f(-0.6, 0.6, 0.75)));
+  let clarte = (0.45 + 0.85 * clamp(jour, 0.0, 1.0)) * exp(-0.75 * creux);
+  return clamp(c * mix(1.0, clarte, force), vec3f(0.0), vec3f(1.0));
+}`;
 
 const VUES = {
   LiDAR: {
@@ -1412,6 +1476,8 @@ function accorderPage() {
   $('bosses').hidden = scan !== 'sol';
   $('teinte').hidden = !bosses || scan !== 'sol';
   $('soleil').hidden = scan !== 'sol';
+  $('nuage').hidden = scan !== 'points';
+  $('arbres').hidden = scan !== 'points';
   const legende = scan === 'hauteur' ? 'hauteur' : scan === 'points' ? couleurPoints : null;
   $('legende').innerHTML = LEGENDES[legende] ?? '';
   $('legende').hidden = !LEGENDES[legende];
@@ -1451,11 +1517,16 @@ const SCANS = {
   points: { nom: 'Points' },
 };
 const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', intensity: 'Intensité', returns: 'Échos', ortho: 'Photo' };
-const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure'].map((c) => [c, VUES.LiDAR.settings[c]]));
-const POINTS = {
-  terrain: 'points', buildings: 'points', vegetation: 'points', quality: ORDINATEUR ? 'high' : 'auto', edl: true, budgetMB: ORDINATEUR ? 1024 : 384,
-  pointSize: 1.7, skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
-};
+const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure', 'edlRadius', 'hiddenClasses'].map((c) => [c, VUES.LiDAR.settings[c]]));
+const POINTS = () => ({
+  terrain: 'points', buildings: 'points', vegetation: 'points', quality: ORDINATEUR ? 'high' : 'auto', budgetMB: ORDINATEUR ? 1024 : 384,
+  skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
+  colorMode: couleurPoints,
+  exposure: couleurPoints === 'ortho' ? 1.7 : 1.1,
+  pointSize: Number($('grosseur').value),
+  edlRadius: $('ombres').value / 100, // force du relief, voir LECTURE_POINTS
+  hiddenClasses: $('arbres').getAttribute('aria-pressed') === 'true' ? [65] : [65, 3, 4, 5],
+});
 let scan = 'sol';
 let couleurPoints = 'classification';
 
@@ -1677,7 +1748,7 @@ function reglerBosses() {
   // Éteintes, les bosses s'effacent d'abord.
   const enPlace = vue !== lidar || (dossier === 'micro' && !bosses && !(bossesEnPlace === 'micro' && force > 0)) ? null : dossier;
   lidar.ombrage = enPlace ? ombrage : OMBRAGE;
-  Object.assign(lidar.settings, RELIEF, scan === 'points' ? { ...POINTS, colorMode: couleurPoints, exposure: couleurPoints === 'ortho' ? 1.7 : 1.1 } : {
+  Object.assign(lidar.settings, RELIEF, scan === 'points' ? POINTS() : {
     colorMode: enPlace ? 'ortho' : 'shaded', // Douar ne charge ces carrés que dans ce mode
   });
   if (enPlace) contrasteVoulu = SCANS[scan].contraste ?? (enPlace === bossesEnPlace ? contrasteVoulu : 1);
@@ -1736,6 +1807,11 @@ for (const [groupe, choix, choisirUn] of [
     $(groupe).append(bouton);
   }
 }
+for (const id of ['grosseur', 'ombres']) $(id).addEventListener('input', () => map.set(POINTS()));
+$('arbres').addEventListener('click', () => {
+  $('arbres').setAttribute('aria-pressed', String($('arbres').getAttribute('aria-pressed') !== 'true'));
+  changerVue(vue);
+});
 $('bosses').addEventListener('click', async () => {
   bosses = !bosses;
   $('bosses').setAttribute('aria-pressed', String(bosses));
@@ -1771,7 +1847,7 @@ function changerVue(nouvelle) {
   tourPousse++;
   reglerPousse(VUES['3D'].settings.vegetation === 'hidden' ? 0 : 1);
   map.setShader('terrain', vue.ombrage);
-  map.setShader('post', vue === VUES.LiDAR && scan === 'points' ? null : FINITION); // ses ombres brouilleraient les points
+  map.setShader('post', vue === VUES.LiDAR && scan === 'points' ? LECTURE_POINTS : FINITION);
   accorderPage();
   for (const m of modeles) m.objet.setVisible(m.visible());
 }
