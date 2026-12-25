@@ -1,15 +1,15 @@
 {
-  "name": "Carte LiDAR",
-  "short_name": "Carte LiDAR",
+  "name": "Cannanot, carte 3D",
+  "short_name": "Cannanot",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#8e9279",
-  "theme_color": "#8e9279",
+  "background_color": "#b9d0df",
+  "theme_color": "#b9d0df",
   "icons": [
     {
-      "src": "icone.png",
+      "src": "icone.png?v=2",
       "sizes": "512x512",
       "type": "image/png"
     }
