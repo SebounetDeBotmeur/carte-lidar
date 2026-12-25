@@ -2185,9 +2185,15 @@ try {
   if (!ELAGAGE) $('outils').hidden = false;
   if (PLACEMENT) {
     $('placement').hidden = false;
-    $('choix').querySelector('button').click(); // vue LiDAR : le sol et ses murs se voient sans les arbres
-    $('analyse').classList.toggle('replie', TELEPHONE.matches);
     montrerPlacement();
+    // Vue LiDAR, où le sol et ses murs se voient sans les arbres. Pas avant le premier repos : les shaders du départ,
+    // encore en préparation, remplaceraient ceux de cette vue.
+    const passerAuLidar = () => {
+      map.off('idle', passerAuLidar);
+      if (vue !== VUES.LiDAR) $('choix').querySelector('button').click();
+      $('analyse').classList.toggle('replie', TELEPHONE.matches);
+    };
+    map.on('idle', passerAuLidar);
   }
   if (DESCENTE) {
     descendre().catch((e) => {
