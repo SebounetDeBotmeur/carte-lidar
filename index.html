@@ -247,9 +247,9 @@ fn surface(s: Surface) -> vec3f {
   let n = normalize(vec3f(s.normal.xy * 1.3, s.normal.z));
   let lumiere = clamp(0.72 + (dot(n, vec3f(-0.5, 0.5, 0.7071)) - 0.7071) * 0.8, 0.04, 1.0) / 0.72;
   let h = clamp((s.world.z - 180.0) / 52.0, 0.0, 1.0);
-  let teinte = mix(mix(vec3f(0.09, 0.36, 0.22), vec3f(0.27, 0.58, 0.25), smoothstep(0.0, 0.5, h)), vec3f(0.66, 0.80, 0.36), smoothstep(0.4, 1.0, h));
+  let teinte = mix(mix(vec3f(0.12, 0.30, 0.20), vec3f(0.27, 0.46, 0.25), smoothstep(0.0, 0.5, h)), vec3f(0.62, 0.70, 0.42), smoothstep(0.4, 1.0, h));
   let ombre = 1.0 - min(lumiere, 1.0);
-  return clamp(teinte * pow(lumiere, 1.25) + vec3f(0.0, 0.03, 0.07) * ombre, vec3f(0.0), vec3f(1.0));
+  return clamp(teinte * pow(lumiere, 1.5) + vec3f(0.0, 0.03, 0.07) * ombre, vec3f(0.0), vec3f(1.0));
 }`;
 }
 
@@ -326,9 +326,10 @@ const VUES = {
     pitch: -35,
     fond: '#8e9279',
     ombrage: SOL_CLAIR,
-    finesse: 1,
+    finesse: 2,
+    // Sur ordinateur, relief plus fin (quality ultra) ; un téléphone garde le réglage automatique, plus léger.
     // waterIntermittent masque le bassin de l'IGN, aux bords déformés par le relief : la piscine de DECOR le remplace.
-    settings: { ...DEFAULT_SETTINGS, ...PRESETS.lod1, orthoVivid: 0.5, waterIntermittent: false },
+    settings: { ...DEFAULT_SETTINGS, ...PRESETS.lod1, orthoVivid: 0.5, waterIntermittent: false, ...(ORDINATEUR && { quality: 'ultra' }) },
   },
 };
 
@@ -603,7 +604,10 @@ async function chargerLimite() {
   const limite = await reponse.json();
   map.addSource('propriete', { type: 'geojson', data: limite });
   VUES['3D'].ombrage = solVert(limite.geometry.coordinates[0]);
-  if (vue === VUES['3D']) map.setShader('terrain', vue.ombrage);
+  if (vue === VUES['3D']) {
+    const erreurs = await map.setShader('terrain', vue.ombrage);
+    if (erreurs.length) console.error(erreurs);
+  }
   for (const [id, couleur, largeur, opacite] of NEON) {
     map.addLayer({
       id, type: 'line', source: 'propriete', drape: 'ground', interactive: false,
