@@ -1574,16 +1574,17 @@ const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', inten
 const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'adaptive', 'renderScale', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure', 'edlRadius', 'hiddenClasses'].map((c) => [c, VUES.LiDAR.settings[c]]));
 // Départ choisi par Claude, puis rendus tout prêts. « lampe » : direction de la lumière, 0 au nord-ouest.
 const RENDUS = {
-  equilibre: { nom: 'Équilibré', grosseur: 2.6, ombres: 13, details: 4, contours: 6, couleur: 10, clarte: 1.1, lampe: 0, finesse: 0.5, densite: 2, arbres: true },
-  details: { nom: 'Détaillé', grosseur: 2, ombres: 12, details: 11, contours: 8, couleur: 11, clarte: 1.2, lampe: 0, finesse: 0.75, densite: 2, arbres: true },
-  maquette: { nom: 'Maquette', grosseur: 2.6, ombres: 15, details: 7, contours: 6, couleur: 0, clarte: 1.15, lampe: 0, finesse: 0.5, densite: 2, arbres: true },
-  sol: { nom: 'Sous les arbres', grosseur: 3, ombres: 15, details: 7, contours: 3, couleur: 6, clarte: 1.15, lampe: 0, finesse: 0.5, densite: 2, arbres: false },
+  equilibre: { nom: 'Équilibré', grosseur: 2.6, ombres: 13, details: 4, contours: 6, couleur: 10, clarte: 1.1, lampe: 0, finesse: 0.5, densite: 3, arbres: true },
+  details: { nom: 'Détaillé', grosseur: 1.4, ombres: 12, details: 11, contours: 8, couleur: 11, clarte: 1.2, lampe: 0, finesse: 0.75, densite: 4, arbres: true },
+  maquette: { nom: 'Maquette', grosseur: 2.6, ombres: 15, details: 7, contours: 6, couleur: 0, clarte: 1.15, lampe: 0, finesse: 0.5, densite: 3, arbres: true },
+  sol: { nom: 'Sous les arbres', grosseur: 3, ombres: 15, details: 7, contours: 3, couleur: 6, clarte: 1.15, lampe: 0, finesse: 0.5, densite: 3, arbres: false },
 };
 const CURSEURS_POINTS = ['grosseur', 'ombres', 'details', 'contours', 'couleur', 'clarte', 'lampe', 'finesse', 'densite'];
 let rendu = 'equilibre'; // null dès qu'un curseur est touché
 function choisirRendu(cle) {
   rendu = cle;
   for (const id of CURSEURS_POINTS) $(id).value = RENDUS[cle][id];
+  if (!ORDINATEUR) $('densite').value = 1; // un téléphone garde sa fluidité et sa mémoire ; le curseur permet d'aller plus haut
   $('arbres').setAttribute('aria-pressed', String(RENDUS[cle].arbres));
 }
 // Un seul réglage de Douar arrive jusqu'à LECTURE_POINTS : tout y tient, 4 bits par curseur puis la direction par pas de 15°.
