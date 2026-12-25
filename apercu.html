@@ -439,6 +439,8 @@ const VUES = {
       fogColor: '#dfe7e8',
       viewDistance: 6000,
       roadColor: COULEUR_CHEMINS,
+      roadPhoto: 0,
+      roadWear: 0,
       waterColors: 'custom',
       waterColor: COULEUR_EAU,
       waterIntermittent: false,
@@ -749,13 +751,28 @@ const LIEUX = [{
   properties: { icone: 'texte', cote: 'centre', etiquette: 'Roch Glazik', nom: 'Roch Glazik, le rocher au loup', couleur: '#38423d', repere: 12 },
   geometry: { type: 'Point', coordinates: [-4.063868270480509, 48.361273002022806] },
 }];
-const COUCHES_CHEMINS = ['chemins-fond', 'eau-bord', 'eau-loin', 'eau', 'chemins-prise', 'chemins-bord', 'chemins-loin', 'chemins'];
+const COUCHES_CHEMINS = ['chemins-fond', 'eau-loin', 'eau', 'chemins-prise', 'chemins-bord', 'chemins-loin', 'chemins'];
+
+// Courbe qui passe par tous les points d'un tracé (Catmull-Rom) : plus d'angles dans les chemins et l'eau.
+function arrondir(points) {
+  const courbe = [points[0]];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, b, c, d] = [points[i - 1] ?? points[i], points[i], points[i + 1], points[i + 2] ?? points[i + 1]];
+    for (const t of [0.2, 0.4, 0.6, 0.8]) {
+      courbe.push([0, 1].map((k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3)));
+    }
+    courbe.push(c);
+  }
+  return courbe;
+}
 
 async function chargerChemins() {
   const reponse = await fetch('chemins.geojson');
   if (!reponse.ok) throw new Error(`Chemins : ${reponse.status}`);
   const { features } = await reponse.json();
-  const lignes = features.filter((f) => f.geometry.type !== 'Point');
+  const lignes = features.filter((f) => f.geometry.type !== 'Point').map((f) => (f.geometry.type === 'LineString'
+    ? { ...f, geometry: { ...f.geometry, coordinates: arrondir(f.geometry.coordinates) } }
+    : f));
   const dessous = map.getLayer('precision') ? 'precision' : undefined;
   map.addSource('chemins', { type: 'geojson', data: { type: 'FeatureCollection', features: lignes } });
   map.addLayer({
@@ -770,7 +787,6 @@ async function chargerChemins() {
   // Largeurs au sol, en mètres. Un trait fin de la même couleur, en pixels, garde le tracé visible de loin.
   const largeur = ['*', ['coalesce', ['get', 'largeur'], 4], 0.4];
   const auSol = (couleur, metres, opacite = 1) => ({ 'line-color': couleur, 'line-width': metres, 'line-width-unit': 'meters', 'line-opacity': opacite });
-  tracer('eau-bord', eau, auSol('#eef5f3', ['+', largeur, 0.9], 0.55));
   tracer('eau-loin', eau, { 'line-color': COULEUR_EAU, 'line-width': 2 });
   tracer('eau', eau, auSol(COULEUR_EAU, largeur), true);
   // Bande presque invisible, plus large que le chemin : de loin, il reste facile à toucher.
