@@ -1422,7 +1422,7 @@ async function teinterVers(but) {
     if (tour !== tourBosses) return false;
   }
   const depart = force;
-  const duree = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : DUREE_BOSSES * Math.abs(but - depart);
+  const duree = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.max(1, DUREE_BOSSES * Math.abs(but - depart));
   const debut = performance.now();
   return new Promise((finir) => {
     const avancer = (t) => {
