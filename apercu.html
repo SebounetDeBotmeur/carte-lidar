@@ -73,16 +73,17 @@
       #choix { display: flex; padding: 3px; border-radius: 11px; background: rgb(22 33 28 / 0.08); }
       #choix button { flex: 1; min-height: 34px; padding: 0 14px; border-radius: 8.5px; font-weight: 600; font-size: 14px; color: var(--discret); transition: background 0.2s, color 0.2s; }
       #choix button[aria-pressed='true'] { color: var(--encre); background: #fff; box-shadow: 0 1px 3px rgb(22 33 28 / 0.22); }
-      #calques { display: none; }
-      #couches button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 8px; border-radius: 11px; font-weight: 500; text-align: left; }
-      #couches * + button { position: relative; }
-      #couches * + button::before { content: ''; position: absolute; top: 0; left: 42px; right: 8px; height: 0.5px; background: var(--filet); }
-      #couches svg { width: 22px; height: 22px; color: var(--discret); transition: color 0.2s; }
-      #couches i { position: relative; flex: none; margin-left: auto; width: 42px; height: 26px; border-radius: 13px; background: rgb(22 33 28 / 0.18); transition: background 0.2s; }
-      #couches i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 0.2s; }
-      #couches [aria-pressed='true'] svg { color: var(--vert); }
-      #couches [aria-pressed='true'] i { background: var(--vert); }
-      #couches [aria-pressed='true'] i::after { transform: translateX(16px); }
+      #calques, #choix svg { display: none; }
+      #analyse[hidden] { display: none; }
+      .lignes button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 8px; border-radius: 11px; font-weight: 500; text-align: left; }
+      .lignes * + button { position: relative; }
+      .lignes * + button::before { content: ''; position: absolute; top: 0; left: 42px; right: 8px; height: 0.5px; background: var(--filet); }
+      .lignes svg { width: 22px; height: 22px; color: var(--discret); transition: color 0.2s; }
+      .lignes i { position: relative; flex: none; margin-left: auto; width: 42px; height: 26px; border-radius: 13px; background: rgb(22 33 28 / 0.18); transition: background 0.2s; }
+      .lignes i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 0.2s; }
+      .lignes [aria-pressed='true'] svg { color: var(--vert); }
+      .lignes [aria-pressed='true'] i { background: var(--vert); }
+      .lignes [aria-pressed='true'] i::after { transform: translateX(16px); }
 
       .curseurs { font-size: 12px; color: var(--discret); }
       .curseurs[hidden] { display: none; }
@@ -108,7 +109,7 @@
       #position[aria-pressed='true'] { color: var(--bleu); }
       #position[aria-pressed='true'] svg { fill: currentColor; }
       @media (hover: hover) {
-        #outils button:hover, #couches button:hover, #fermer:hover { background: rgb(22 33 28 / 0.06); }
+        #outils button:hover, .lignes button:hover, #fermer:hover { background: rgb(22 33 28 / 0.06); }
       }
       @media (hover: none) { #zoom { display: none !important; } }
       button:active { opacity: 0.6; }
@@ -170,10 +171,15 @@
         #calques { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 11px; font-weight: 600; font-size: 14px; background: rgb(22 33 28 / 0.08); }
         #calques svg { width: 20px; height: 20px; }
         #calques[aria-expanded='true'] { color: #fff; background: var(--vert); }
-        #couches { order: -1; flex-basis: 100%; }
+        #choix svg { display: inline-block; width: 16px; height: 16px; margin-left: 5px; vertical-align: -3px; stroke-width: 2.4; transition: transform 0.2s; }
+        #choix [aria-pressed='false'] svg { display: none; }
+        #choix [aria-expanded='false'] svg { transform: rotate(180deg); }
+        #couches, #analyse { order: -1; flex-basis: 100%; }
+        .volet #analyse, #analyse.replie, body:has(#fiche:not([hidden])) #analyse { display: none; }
+        .curseurs input { height: 36px; touch-action: none; }
         #couches:not(.ouvert) { display: none; }
         #couches.ouvert { animation: monter 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
-        #bas { bottom: calc(var(--bas) + 72px); }
+        #bas { bottom: calc(var(--bas) + var(--pied, 62px) + 10px); }
         .volet #bas, .volet #outils { display: none; }
         .elagage #bas { bottom: var(--bas); }
       }
@@ -193,24 +199,26 @@
         <header id="titre" class="verre"><h1>Cannanot</h1><p>Sizun, Finistère</p></header>
         <div id="reglages" class="verre">
           <div id="choix" role="group" aria-label="Fond de carte"></div>
-          <button id="calques" type="button" aria-expanded="false" aria-controls="couches">
-            <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3.5 12.5 8.500 4.700 8.500-4.700M3.500 16.700 12 21.400l8.500-4.700"/></svg>Calques
-          </button>
-          <div id="couches" role="group" aria-label="Calques">
-            <button id="vegetation" type="button" aria-pressed="true" hidden>
-              <svg viewBox="0 0 24 24"><path d="M12 21v-8m0 3.500 3-2.500M12 15l-2.500-2"/><path d="M8 17.500a5 5 0 0 1-2.200-9.200 6.300 6.300 0 0 1 12.400 0A5 5 0 0 1 16 17.500Z"/></svg>Végétation<i></i>
-            </button>
-            <button id="bosses" type="button" aria-pressed="false" hidden>
+          <div id="analyse" class="lignes" role="group" aria-label="Analyse du relief" hidden>
+            <button id="bosses" type="button" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path d="M2.500 13c3.500 0 3.500-7 7-7s3.500 12 7 12 3-5 5-5"/><path d="M2.500 13h19" stroke-dasharray="1.500 3"/></svg>Bosses et creux<i></i>
             </button>
             <div id="teinte" class="curseurs" hidden>
               <p><span>Creux</span><b></b><span>Bosse</span></p>
               <label>Intensité<input id="intensite" type="range" min="0" max="100" value="100" /></label>
             </div>
-            <div id="soleil" class="curseurs" hidden>
+            <div id="soleil" class="curseurs">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.600 5.600 7 7m10 10 1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/></svg>
               <div><p>Lumière<span id="vent">Nord-ouest</span></p><input id="lumiere" type="range" min="-180" max="180" step="5" value="0" aria-label="Direction de la lumière" aria-valuetext="Nord-ouest" /></div>
             </div>
+          </div>
+          <button id="calques" type="button" aria-expanded="false" aria-controls="couches">
+            <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3.5 12.5 8.500 4.700 8.500-4.700M3.500 16.700 12 21.400l8.500-4.700"/></svg>Calques
+          </button>
+          <div id="couches" class="lignes" role="group" aria-label="Calques">
+            <button id="vegetation" type="button" aria-pressed="true" hidden>
+              <svg viewBox="0 0 24 24"><path d="M12 21v-8m0 3.500 3-2.500M12 15l-2.500-2"/><path d="M8 17.500a5 5 0 0 1-2.200-9.200 6.300 6.300 0 0 1 12.400 0A5 5 0 0 1 16 17.500Z"/></svg>Végétation<i></i>
+            </button>
             <button id="batiments" type="button" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path d="M3.500 11.500 12 4l8.500 7.500"/><path d="M6 9.500V20h12V9.500"/><path d="M10 20v-5.500h4V20"/></svg>Bâtiments<i></i>
             </button>
@@ -332,7 +340,23 @@ fn surface(s: Surface) -> vec3f {
       t += 0.125 * (textureSampleLevel(orthoTex, linearSampler, uv + d + e, n, 0.0) + textureSampleLevel(orthoTex, linearSampler, uv + d - e, n, 0.0));
     }
   }
-  let v = clamp((t.r * 255.0 - 128.0) / 127.0 * r.z, -1.0, 1.0);
+  // De près, chaque point est comparé à un voisinage plus petit, à la mesure de ce que montre l'écran : les grandes pentes
+  // s'effacent au profit des détails. La vue générale, en image 0, donne la moyenne alentour.
+  var ecart = (t.r * 255.0 - 128.0) / 127.0;
+  let pres = 1.0 - smoothstep(350.0, 1500.0, s.depth);
+  let f = F.ortho[0];
+  if (pres > 0.0 && f.w > 0.5) {
+    let c = vec2f((s.position.x - f.x) / f.z + 0.5, 0.5 - (s.position.y - f.y) / f.z);
+    let rayon = clamp(s.depth * 0.035, 7.0, 30.0) / f.z;
+    var moyenne = 0.0;
+    for (var i = 0; i < 8; i++) {
+      let a = f32(i) * 0.7854;
+      moyenne += 0.125 * textureSampleLevel(orthoTex, linearSampler, c + rayon * vec2f(cos(a), sin(a)), 0u, 0.0).r;
+    }
+    ecart = mix(ecart, (ecart - (moyenne * 255.0 - 128.0) / 127.0 * 0.85) * 1.3, pres);
+  }
+  // Sans palier : les fortes bosses gardent leurs nuances.
+  let v = tanh(ecart * r.z);
   let part = pow(abs(v), 0.8);
   let teinte = mix(vec3f(0.933, 0.925, 0.886), select(vec3f(0.165, 0.408, 0.667), vec3f(0.839, 0.329, 0.110), v > 0.0), part);
   // L'image est déjà ombrée : seule la différence avec la lumière de départ s'y ajoute.
@@ -1309,9 +1333,8 @@ async function descendre() {
 // Boutons et couleur des barres du téléphone selon la vue.
 function accorderPage() {
   $('vegetation').hidden = vue !== VUES['3D'];
-  $('bosses').hidden = vue !== VUES.LiDAR;
-  $('teinte').hidden = !bosses || vue !== VUES.LiDAR;
-  $('soleil').hidden = vue !== VUES.LiDAR;
+  $('analyse').hidden = vue !== VUES.LiDAR;
+  $('teinte').hidden = !bosses;
   document.documentElement.style.setProperty('--fond', vue.fond);
   document.querySelector('meta[name="theme-color"]').content = vue.fond;
 }
@@ -1641,12 +1664,25 @@ $('vegetation').addEventListener('click', () => {
   });
 });
 
+const TELEPHONE = matchMedia('(max-width: 640px)');
 for (const [nom, v] of Object.entries(VUES)) {
   const bouton = document.createElement('button');
   bouton.type = 'button';
   bouton.textContent = nom;
   bouton.setAttribute('aria-pressed', String(v === vue));
+  if (v === VUES.LiDAR) {
+    bouton.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>');
+    bouton.setAttribute('aria-controls', 'analyse');
+  }
   bouton.addEventListener('click', () => {
+    // Sur téléphone, toucher LiDAR une seconde fois replie ou rouvre les outils d'analyse.
+    const replier = v === vue && TELEPHONE.matches && !document.body.classList.contains('volet') && !$('analyse').classList.contains('replie');
+    ouvrirVolet(false);
+    if (v === VUES.LiDAR) {
+      $('analyse').classList.toggle('replie', replier);
+      bouton.setAttribute('aria-expanded', String(!replier));
+    }
+    if (v === vue) return;
     changerVue(v);
     for (const b of $('choix').children) b.setAttribute('aria-pressed', String(b === bouton));
   });
@@ -1670,6 +1706,9 @@ $('ensemble').addEventListener('click', () => {
 const orienterBoussole = () => {
   $('nord').firstElementChild.style.transform = `rotate(${-map.camera.state.heading}rad)`;
 };
+
+// La fiche se pose au-dessus des réglages, quelle que soit leur hauteur.
+new ResizeObserver(() => document.body.style.setProperty('--pied', `${$('reglages').offsetHeight}px`)).observe($('reglages'));
 
 // Sur téléphone, les calques s'ouvrent dans un volet ; toucher la carte le referme.
 const ouvrirVolet = (ouvert) => {
