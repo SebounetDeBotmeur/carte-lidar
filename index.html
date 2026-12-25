@@ -412,7 +412,7 @@ fn surface(s: Surface) -> vec3f {
   var teinte = vec3f(${versRgb(RAMPE_HAUTEUR[0][1])});
   ${RAMPE_HAUTEUR.slice(1).map(([m, c], i) => `teinte = mix(teinte, vec3f(${versRgb(c)}), smoothstep(${RAMPE_HAUTEUR[i][0].toFixed(1)}, ${m.toFixed(1)}, haut));`).join('\n  ')}
   let base = mix(vec3f(0.93, 0.925, 0.905), teinte, clamp(r.z, 0.0, 1.0));
-  return clamp(mix(sol, base * (0.3 + 0.95 * t.g), t.a * r.y), vec3f(0.0), vec3f(1.0));
+  return clamp(mix(sol, base * (0.24 + 0.8 * t.g), t.a * r.y), vec3f(0.0), vec3f(1.0));
 }`;
 
 // Sol de la vue 3D : éclaircit la photo des bois, très sombre, et retire le bleu de ses ombres.
@@ -1450,8 +1450,11 @@ const SCANS = {
   points: { nom: 'Points' },
 };
 const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', intensity: 'Intensité', returns: 'Échos', ortho: 'Photo' };
-const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB'].map((c) => [c, VUES.LiDAR.settings[c]]));
-const POINTS = { terrain: 'points', buildings: 'points', vegetation: 'points', quality: 'auto', edl: true, budgetMB: ORDINATEUR ? 768 : 384 };
+const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor'].map((c) => [c, VUES.LiDAR.settings[c]]));
+const POINTS = {
+  terrain: 'points', buildings: 'points', vegetation: 'points', quality: ORDINATEUR ? 'high' : 'auto', edl: true, budgetMB: ORDINATEUR ? 1024 : 384,
+  pointSize: 2.2, skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
+};
 let scan = 'sol';
 let couleurPoints = 'classification';
 
@@ -1767,6 +1770,7 @@ function changerVue(nouvelle) {
   tourPousse++;
   reglerPousse(VUES['3D'].settings.vegetation === 'hidden' ? 0 : 1);
   map.setShader('terrain', vue.ombrage);
+  map.setShader('post', vue === VUES.LiDAR && scan === 'points' ? null : FINITION); // ses ombres brouilleraient les points
   accorderPage();
   for (const m of modeles) m.objet.setVisible(m.visible());
 }
