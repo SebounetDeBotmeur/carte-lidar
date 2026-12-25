@@ -284,6 +284,11 @@ const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
 // Les curseurs passent par le réglage carteOutline (F.carte.x), comme la position dans solVert : voir situerSol.
 const LUMIERE = 315;
 const OMBRAGE = `
+fn reglages() -> vec3f { // azimut de la lumière, force des couleurs, contraste
+  let c = floor(F.carte.x / 256.0);
+  let a = floor(c / 251.0);
+  return vec3f(a * 5.0, (c - a * 251.0) / 250.0, (F.carte.x - c * 256.0) / 64.0);
+}
 fn gris(s: Surface, azimut: f32) -> f32 {
   let n = normalize(vec3f(s.normal.xy * 1.3, s.normal.z));
   let a = radians(azimut);
@@ -291,36 +296,49 @@ fn gris(s: Surface, azimut: f32) -> f32 {
   return clamp(0.72 + (l - 0.7071) * 0.8, 0.04, 1.0);
 }
 fn surface(s: Surface) -> vec3f {
-  return vec3f(gris(s, floor(F.carte.x / 1001.0)));
+  return vec3f(gris(s, reglages().x));
 }`;
 
-// Le même ombrage, couvert par les images de bosses/ là où il y en a. Elles prennent la place de la photo aérienne dans
-// Douar (voir brancherBosses). F.ortho, orthoTex et linearSampler sont internes à Douar 0.9.4.
+// Le même ombrage, coloré par les images de micro/ là où il y en a (rouge : écart au sol voisin, vert : ombrage). Elles
+// prennent la place de la photo aérienne dans Douar, voir brancherBosses. F.ortho, orthoTex et linearSampler sont
+// internes à Douar 0.9.4.
 const OMBRAGE_BOSSES = `${OMBRAGE.replace('fn surface', 'fn sansBosses')}
 fn surface(s: Surface) -> vec3f {
-  let azimut = floor(F.carte.x / 1001.0);
-  let force = (F.carte.x - azimut * 1001.0) / 1000.0;
-  let sol = gris(s, azimut);
-  let pas = s.depth * 0.0011; // mètres couverts par un pixel de l'écran
-  var c = vec3f(0.0);
-  var opacite = 0.0;
-  var reste = 1.0;
-  for (var l = 1u; l < F.orthoCount; l++) {
+  let r = reglages();
+  let sol = gris(s, r.x);
+  // L'image la plus fine qui contient ce point.
+  var n = 99u;
+  var cote = 1e9;
+  for (var l = 0u; l < F.orthoCount; l++) {
     let o = F.ortho[l];
-    if (o.w < 0.5 || (o.z / 1024.0 < pas * 0.5 && l + 1u < F.orthoCount && F.ortho[l + 1u].w > 0.5)) { continue; }
-    let uv = vec2f((s.position.x - o.x) / o.z + 0.5, 0.5 - (s.position.y - o.y) / o.z);
-    let bord = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
-    if (bord >= 0.498) { continue; }
-    let part = reste * (1.0 - smoothstep(0.42, 0.495, bord));
-    let t = textureSampleLevel(orthoTex, linearSampler, uv, l, 0.0);
-    c += t.rgb * t.a * part;
-    opacite += t.a * part;
-    reste -= part;
-    if (reste < 0.01) { break; }
+    let ecart = max(abs(s.position.x - o.x), abs(s.position.y - o.y));
+    if (o.w > 0.5 && o.z < cote && ecart < o.z * 0.4985) { n = l; cote = o.z; }
   }
-  // Les images sont déjà ombrées : seule la différence avec la lumière de départ s'y ajoute.
+  if (n == 99u) { return vec3f(sol); }
+  let o = F.ortho[n];
+  let uv = vec2f((s.position.x - o.x) / o.z + 0.5, 0.5 - (s.position.y - o.y) / o.z);
+  // De loin, un pixel de l'écran couvre plusieurs points de l'image, surtout dans le sens du regard : on en fait la moyenne.
+  let pas = s.depth * 0.0011 / cote;
+  let large = max(pas - 1.0 / 1024.0, 0.0) * 0.25;
+  let sens = normalize(vec2f(s.position.x, -s.position.y) + vec2f(1e-4, 0.0));
+  let long = max(pas * min(length(s.position) / max(-s.position.z, 1.0), 8.0) - 1.0 / 1024.0, 0.0) * 0.25;
+  var t = vec4f(0.0);
+  if (long < 0.0001) {
+    t = textureSampleLevel(orthoTex, linearSampler, uv, n, 0.0);
+  } else {
+    for (var i = 0; i < 4; i++) {
+      let d = sens * long * (f32(i) - 1.5) * 1.33;
+      let e = vec2f(-sens.y, sens.x) * large;
+      t += 0.125 * (textureSampleLevel(orthoTex, linearSampler, uv + d + e, n, 0.0) + textureSampleLevel(orthoTex, linearSampler, uv + d - e, n, 0.0));
+    }
+  }
+  let v = clamp((t.r * 255.0 - 128.0) / 127.0 * r.z, -1.0, 1.0);
+  let part = pow(abs(v), 0.8);
+  let teinte = mix(vec3f(0.933, 0.925, 0.886), select(vec3f(0.165, 0.408, 0.667), vec3f(0.839, 0.329, 0.110), v > 0.0), part);
+  // L'image est déjà ombrée : seule la différence avec la lumière de départ s'y ajoute.
+  let ombre = 0.62 + (t.g - 0.62) * mix(1.0, r.z, 0.3);
   let jour = sol / gris(s, ${LUMIERE}.0);
-  return min(mix(vec3f(sol), c / max(opacite, 0.001) * jour, opacite * force), vec3f(1.0));
+  return clamp(mix(vec3f(sol), teinte * (0.35 + 0.72 * ombre) * jour, t.a * r.y), vec3f(0.0), vec3f(1.0));
 }`;
 
 // Sol de la vue 3D : éclaircit la photo des bois, très sombre, et retire le bleu de ses ombres.
@@ -343,11 +361,12 @@ function situerSol() {
   const [cx, cy] = [0, 1].map((i) => Math.round((map.camera.state.pos[i] - ORIGINE[i]) / CASE));
   const loin = Math.max(Math.abs(cx), Math.abs(cy)) > 500;
   const repere = vue === VUES.LiDAR
-    ? azimut * 1001 + Math.round(force * 1000)
+    ? ((azimut / 5) * 251 + Math.round(force * 250)) * 256 + Math.round(contraste * 64)
     : loin ? 0 : 1 + (cx + 500) * 1001 + (cy + 500);
   if (map.settings.carteOutline !== repere) map.set({ carteOutline: repere });
 }
 let azimut = LUMIERE; // direction d'où vient la lumière sur la vue LiDAR, en degrés
+let contraste = 1; // des bosses et creux, ajusté à ce qui est à l'écran
 let force = 0; // part des couleurs de bosses et creux en ce moment, de 0 à 1
 function solVert(anneau) {
   const points = anneau.map((p) => { const [x, y] = toL93(...p); return [x - ORIGINE[0], y - ORIGINE[1]]; });
@@ -1322,42 +1341,66 @@ function garderRelief() {
 }
 
 // Bosses et creux, à la demande de seb : chaque point est comparé au sol des 20 m alentour, d'après le LiDAR HD de l'IGN.
-// Images de 500 m de côté à 0,5 m par pixel, nommées par colonne et rangée depuis le sud-ouest, et une vue générale à 2 m.
-const BOSSES = { ouest: 176000, sud: 6828500, colonnes: 10, rangees: 7, cote: 500, fondu: 120 };
+// Images de 1000 points de côté, nommées par finesse, colonne et rangée depuis le sud-ouest : 0,5 m ou 1 m par point, et une
+// vue générale à 2 m. Dans chacune, l'écart au sol voisin en haut et l'ombrage en bas.
+const BOSSES = { ouest: 176000, sud: 6828500, est: 181000, nord: 6832000, fondu: 120 };
 let bosses = false; // le bouton est allumé
 let intensite = 1; // réglée au curseur
 let bossesEnPlace = false; // les images remplacent la photo aérienne dans Douar
 const imagesBosses = new Map();
+// Écart en rouge, ombrage en vert.
+async function lireBosses(nom) {
+  const r = await fetch(`micro/${nom}.webp`);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const image = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none' });
+  const [l, h] = [image.width, image.height / 2];
+  const canal = (y, couleur) => {
+    const g = new OffscreenCanvas(l, h).getContext('2d');
+    g.drawImage(image, 0, y, l, h, 0, 0, l, h);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = couleur;
+    g.fillRect(0, 0, l, h);
+    return g;
+  };
+  const g = canal(0, '#f00');
+  g.globalCompositeOperation = 'lighter';
+  g.drawImage(canal(h, '#0f0').canvas, 0, 0);
+  image.close();
+  return g.canvas;
+}
 function imageBosses(nom) {
   let image = imagesBosses.get(nom);
   imagesBosses.delete(nom);
-  image ??= fetch(`bosses/${nom}.webp`)
-    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .then((b) => createImageBitmap(b));
+  image ??= lireBosses(nom);
   image.catch(() => imagesBosses.delete(nom));
   imagesBosses.set(nom, image);
   // Les plus anciennes sont oubliées : 4 Mo chacune une fois ouvertes.
-  for (const cle of [...imagesBosses.keys()].slice(0, -14)) imagesBosses.delete(cle);
+  for (const cle of [...imagesBosses.keys()].filter((c) => c !== 'ensemble').slice(0, -10)) imagesBosses.delete(cle);
   return image;
 }
-async function dessinerBosses([cx, cy], etendue) {
-  const { ouest, sud, colonnes, rangees, cote, fondu } = BOSSES;
-  const [est, nord] = [ouest + colonnes * cote, sud + rangees * cote];
-  const [x0, y1, e] = [cx - etendue / 2, cy + etendue / 2, 1024 / etendue];
-  const toile = new OffscreenCanvas(1024, 1024);
-  const g = toile.getContext('2d');
+// Carré de 1024 points autour d'une case : 12 points de marge de chaque côté, pour que les cases se rejoignent sans trait.
+const caseBosses = (k, i, j) => {
+  const cote = 500 * 2 ** k;
+  return { cle: `${k}-${i}-${j}`, k, i, j, x: BOSSES.ouest + (i + 0.5) * cote, y: BOSSES.sud + (j + 0.5) * cote, etendue: 512 * 2 ** k };
+};
+const FOND_BOSSES = { cle: 'fond', k: 9, x: (BOSSES.ouest + BOSSES.est) / 2, y: (BOSSES.sud + BOSSES.nord) / 2, etendue: 5120 };
+async function dessinerBosses({ k, x, y, etendue }) {
+  const { ouest, sud, est, nord, fondu } = BOSSES;
+  const [x0, y1, e] = [x - etendue / 2, y + etendue / 2, 1024 / etendue];
+  const g = new OffscreenCanvas(1024, 1024).getContext('2d');
   g.imageSmoothingQuality = 'high';
-  const poser = (image, x, y, l, h) => g.drawImage(image, (x - x0) * e, (y1 - y) * e, l * e, h * e);
-  if (etendue > 1000) {
-    if (etendue < 60000) poser(await imageBosses('ensemble'), ouest, nord, est - ouest, nord - sud);
+  const poser = (image, gauche, haut, l, h) => g.drawImage(image, (gauche - x0) * e, (y1 - haut) * e, l * e, h * e);
+  if (k > 1) {
+    poser(await imageBosses('ensemble'), ouest, nord, est - ouest, nord - sud);
   } else {
-    const plage = (debut, origine, nombre) => {
+    const cote = 500 * 2 ** k;
+    const plage = (debut, origine, fin) => {
       const de = Math.max(0, Math.floor((debut - origine) / cote));
-      const a = Math.min(nombre - 1, Math.floor((debut + etendue - origine) / cote));
-      return Array.from({ length: Math.max(0, a - de + 1) }, (_, i) => de + i);
+      const a = Math.min(Math.ceil((fin - origine) / cote) - 1, Math.floor((debut + etendue - origine) / cote));
+      return Array.from({ length: Math.max(0, a - de + 1) }, (_, n) => de + n);
     };
-    const cases = plage(x0, ouest, colonnes).flatMap((i) => plage(y1 - etendue, sud, rangees).map((j) => [i, j]));
-    const images = await Promise.all(cases.map(([i, j]) => imageBosses(`${i}-${j}`)));
+    const cases = plage(x0, ouest, est).flatMap((i) => plage(y1 - etendue, sud, nord).map((j) => [i, j]));
+    const images = await Promise.all(cases.map(([i, j]) => imageBosses(`${k}-${i}-${j}`)));
     cases.forEach(([i, j], n) => poser(images[n], ouest + i * cote, sud + (j + 1) * cote, cote, cote));
   }
   // Les bords du relevé se fondent dans le relief gris.
@@ -1369,36 +1412,145 @@ async function dessinerBosses([cx, cy], etendue) {
     g.fillStyle = degrade;
     g.fillRect(0, 0, 1024, 1024);
   }
-  return createImageBitmap(toile);
+  return createImageBitmap(g.canvas, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
-// Douar charge la photo aérienne par carrés de plus en plus larges autour de la vue : on y met nos images à la place.
-// Méthodes internes à Douar 0.9.4, à revoir si douar.js est mis à jour.
+
+// Le sol visible, par une grille de rayons depuis la caméra : position et taille d'un pixel de l'écran à cet endroit.
+function solVisible() {
+  const { pos, heading, pitch } = map.camera.state;
+  const { clientWidth: l, clientHeight: h } = map.canvas;
+  const [sh, ch, sp, cp] = [Math.sin(heading), Math.cos(heading), Math.sin(pitch), Math.cos(pitch)];
+  const demi = Math.tan((25 * Math.PI) / 180); // champ vertical de 50°
+  const hauteur = Math.max(5, pos[2] - (map.center?.pos[2] ?? DEPART.target[2]));
+  const pixel = (2 * demi) / (h * Math.min(devicePixelRatio || 1, 2));
+  const points = [];
+  for (let b = 0; b < 18; b++) {
+    for (let a = 0; a < 24; a++) {
+      const u = (((a + 0.5) / 12) - 1) * demi * (l / h);
+      const v = (1 - (b + 0.5) / 9) * demi;
+      const z = sp + v * cp;
+      if (z > -0.02) continue;
+      const t = hauteur / -z;
+      const avant = cp - v * sp;
+      const [x, y] = [pos[0] + t * (sh * avant + ch * u), pos[1] + t * (ch * avant - sh * u)];
+      if (x > BOSSES.ouest && x < BOSSES.est && y > BOSSES.sud && y < BOSSES.nord) points.push({ x, y, pixel: t * pixel });
+    }
+  }
+  return points;
+}
+// Les cases à charger : on part des plus grandes et on coupe en quatre celle où l'écran montre le plus de points trop gros.
+const PLACES = 8;
+function casesUtiles(points) {
+  const remplir = (c) => {
+    const demi = c.etendue / 2.048;
+    c.points = points.filter((p) => Math.abs(p.x - c.x) <= demi && Math.abs(p.y - c.y) <= demi);
+    c.manque = c.k === 0 ? 0 : c.points.filter((p) => 0.5 * 2 ** c.k > p.pixel * 1.1).length;
+    return c;
+  };
+  let cases = [caseBosses(3, 0, 0), caseBosses(3, 1, 0)].map(remplir).filter((c) => c.points.length);
+  for (;;) {
+    const choix = [...cases].sort((a, b) => b.manque - a.manque).find((c) => {
+      if (!c.manque) return false;
+      c.filles ??= [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => remplir(caseBosses(c.k - 1, 2 * c.i + i, 2 * c.j + j))).filter((f) => f.points.length);
+      return cases.length - 1 + c.filles.length <= PLACES;
+    });
+    if (!choix) return cases.sort((a, b) => b.points.length - a.points.length);
+    cases = cases.filter((c) => c !== choix).concat(choix.filles);
+  }
+}
+
+// Contraste : le relief le plus marqué à l'écran prend la couleur la plus vive, un champ plat montre donc ses moindres détails.
+let mesureBosses = null;
+let contrasteVoulu = 1;
+async function ajusterContraste(points) {
+  const [l, h] = [625, 437]; // 8 m par point
+  mesureBosses ??= imageBosses('ensemble').then((image) => {
+    const g = new OffscreenCanvas(l, h).getContext('2d', { willReadFrequently: true });
+    g.drawImage(image, 0, 0, l, h);
+    return g.getImageData(0, 0, l, h).data;
+  });
+  const donnees = await mesureBosses;
+  const ecarts = points.map(({ x, y }) => {
+    const i = Math.min(l - 1, Math.floor(((x - BOSSES.ouest) / 5000) * l));
+    const j = Math.min(h - 1, Math.floor(((BOSSES.nord - y) / 3500) * h));
+    return Math.abs(donnees[(j * l + i) * 4] - 128) / 127;
+  }).sort((a, b) => a - b);
+  if (ecarts.length < 20) return;
+  contrasteVoulu = Math.min(3.5, Math.max(0.8, 0.8 / Math.max(ecarts[Math.floor(ecarts.length * 0.9)], 0.05)));
+  if (!glisse && Math.abs(contrasteVoulu - contraste) > 0.08) glisserContraste();
+}
+let glisse = 0;
+function glisserContraste() {
+  contraste += (contrasteVoulu - contraste) * 0.12;
+  if (Math.abs(contrasteVoulu - contraste) < 0.02) contraste = contrasteVoulu;
+  situerSol();
+  glisse = bossesEnPlace && contraste !== contrasteVoulu ? requestAnimationFrame(glisserContraste) : 0;
+}
+
+// Douar garde neuf images carrées pour la photo aérienne. Tant que les bosses sont affichées, elles servent à nos cases :
+// une pour la vue générale, huit pour le cadre de l'écran. Méthodes internes à Douar 0.9.4, à revoir si douar.js est mis à jour.
+const places = Array.from({ length: PLACES + 1 }, () => ({ carre: null }));
+let bossesVoulues = [];
+let bossesPretes = false; // tout le cadre est à sa pleine finesse
+let chargeBosses = false;
+let suiteBosses = 0;
 function brancherBosses() {
   const { ortho } = map;
-  const { want, load } = ortho;
-  ortho.want = function (niveau) { return bossesEnPlace ? 'bosses' : want.call(this, niveau); };
-  ortho.load = async function (niveau) {
-    if (!bossesEnPlace) return load.call(this, niveau);
-    const carre = this.levels[niveau];
-    const centre = this.wanted(carre);
-    this.busy = carre.loading = true;
-    try {
-      const image = await dessinerBosses(centre, carre.extent);
-      if (!this.dead && bossesEnPlace) {
-        this.renderer.uploadOrtho(niveau, image);
-        Object.assign(carre, { center: centre, src: 'bosses', server: false, failed: false });
-        this.onChange?.();
+  const { renderer } = ortho;
+  const { pump, uniforms } = ortho;
+  const { uploadOrtho } = renderer;
+  ortho.pump = function () { if (!bossesEnPlace) pump.call(this); };
+  ortho.uniforms = function (camera) {
+    if (!bossesEnPlace) return uniforms.call(this, camera);
+    const t = new Float32Array(36);
+    places.forEach(({ carre }, n) => {
+      if (carre) t.set([carre.x - camera[0], carre.y - camera[1], carre.etendue, 1], n * 4);
+    });
+    return t;
+  };
+  // Une photo encore en route quand les bosses s'allument ne doit pas prendre leur place.
+  renderer.uploadOrtho = function (n, image, bosse = false) { if (bosse === bossesEnPlace) uploadOrtho.call(this, n, image); };
+}
+async function chargerBosses() {
+  if (chargeBosses) return;
+  chargeBosses = true;
+  try {
+    while (bossesEnPlace) {
+      const voulues = [FOND_BOSSES, ...bossesVoulues];
+      const suivante = voulues.find((c) => !places.some((p) => p.carre?.cle === c.cle));
+      if (!suivante) { bossesPretes = true; break; }
+      const image = await dessinerBosses(suivante);
+      const garder = new Set([FOND_BOSSES, ...bossesVoulues].map((c) => c.cle));
+      if (bossesEnPlace && garder.has(suivante.cle)) {
+        // La case remplacée : une place vide, sinon une case hors du cadre, sinon la plus grande.
+        const libres = places.map((p, n) => ({ n, c: p.carre })).filter(({ n, c }) => n > 0 && !(c && garder.has(c.cle)));
+        const utile = (c) => (c && bossesVoulues.some((v) => Math.abs(v.x - c.x) < (v.etendue + c.etendue) / 2.1 && Math.abs(v.y - c.y) < (v.etendue + c.etendue) / 2.1) ? 1 : 0);
+        const n = suivante === FOND_BOSSES ? 0 : libres.sort((a, b) => utile(a.c) - utile(b.c))[0].n;
+        map.ortho.renderer.uploadOrtho(n, image, true);
+        places[n].carre = suivante;
+        map.ortho.onChange?.();
       }
       image.close();
-    } catch (e) {
-      carre.failed = true;
-      this.nextAt = performance.now() + 3000;
-      console.warn('bosses', e);
-    } finally {
-      this.busy = carre.loading = false;
-      this.pump();
     }
-  };
+  } catch (e) {
+    console.warn('bosses', e);
+    setTimeout(cadrerBosses, 3000);
+  } finally {
+    chargeBosses = false;
+  }
+}
+// À chaque mouvement de la carte, cinq fois par seconde au plus.
+function cadrerBosses() {
+  if (!bossesEnPlace || suiteBosses) return;
+  suiteBosses = setTimeout(() => {
+    suiteBosses = 0;
+    if (!bossesEnPlace) return;
+    const points = solVisible();
+    bossesVoulues = casesUtiles(points);
+    bossesPretes = false;
+    chargerBosses();
+    ajusterContraste(points).catch((e) => console.warn('bosses', e));
+  }, 200);
 }
 function reglerBosses() {
   const lidar = VUES.LiDAR;
@@ -1409,7 +1561,11 @@ function reglerBosses() {
   bossesEnPlace = enPlace;
   force = 0;
   for (const carre of map.ortho.levels) Object.assign(carre, { center: null, src: null });
-  if (enPlace) teinterVers(intensite);
+  for (const place of places) place.carre = null;
+  bossesPretes = false;
+  if (!enPlace) return;
+  cadrerBosses();
+  teinterVers(intensite);
 }
 // Les couleurs montent ou s'effacent peu à peu, une fois les images proches arrivées (3 s au plus).
 const DUREE_BOSSES = 2600;
@@ -1417,7 +1573,7 @@ let tourBosses = 0;
 async function teinterVers(but) {
   const tour = ++tourBosses;
   const limite = performance.now() + 3000;
-  while (but > force && performance.now() < limite && ![2, 3].every((i) => map.ortho.levels[i].src === 'bosses')) {
+  while (but > force && performance.now() < limite && !bossesPretes) {
     await attendre(60);
     if (tour !== tourBosses) return false;
   }
@@ -1560,8 +1716,10 @@ try {
   situerSol();
   orienterBoussole();
   map.canvas.addEventListener('pointerdown', () => ouvrirVolet(false));
+  map.on('idle', cadrerBosses);
   map.on('move', () => {
     situerSol();
+    cadrerBosses();
     orienterBoussole();
     if (!cadastre || attente) return;
     attente = setTimeout(() => {
