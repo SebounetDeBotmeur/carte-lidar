@@ -152,10 +152,12 @@
       #message { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; padding: 32px; font-size: 17px; text-align: center; background: #eef2ef; }
       @keyframes monter { from { opacity: 0; transform: translateY(12px); } }
 
-      #elagage { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-      #elagage button { min-height: 44px; padding: 0 18px; border-radius: 14px; font-weight: 600; background: #fff; box-shadow: var(--ombre); }
+      #elagage, #placement { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+      #elagage button, #placement button { min-height: 44px; padding: 0 18px; border-radius: 14px; font-weight: 600; background: #fff; box-shadow: var(--ombre); }
       #elagage #supprimer { color: #fff; background: #b3261e; }
-      #elagage button:disabled { opacity: 0.55; }
+      #placement #valider { color: #fff; background: var(--vert); }
+      #elagage[hidden], #placement[hidden] { display: none; }
+      #elagage button:disabled, #placement button:disabled { opacity: 0.55; }
 
       /* Ouverture : le nom du lieu pendant la descente, puis les commandes. */
       #accueil { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: #fff; text-shadow: 0 2px 28px rgb(10 30 40 / 0.55), 0 1px 3px rgb(10 30 40 / 0.35); opacity: 0; transition: opacity 0.9s; }
@@ -309,6 +311,11 @@
           <button id="retablir" type="button" disabled>Annuler la dernière suppression</button>
           <button id="copier" type="button" disabled>Copier la liste</button>
         </div>
+        <div id="placement" hidden>
+          <button id="tourner" type="button">Tourner</button>
+          <button id="revenir" type="button" disabled>Annuler</button>
+          <button id="valider" type="button" disabled>Copier la position</button>
+        </div>
       </div>
     </div>
 
@@ -318,6 +325,7 @@ import { CLASSES, DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedE
 const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
 // L'adresse avec ?arbres ouvre le mode de suppression des arbres, vu de haut.
 const ELAGAGE = new URLSearchParams(location.search).has('arbres');
+const PLACEMENT = new URLSearchParams(location.search).has('moulin'); // seb pose lui-même le moulin à vent
 // Vues d'ouverture choisies par seb, d'après ses captures (Cannanot, Sizun) : point regardé en Lambert 93 et altitude IGN69.
 // Ordinateur : souris ou pavé tactile, et fenêtre plus large que haute.
 const DEPART_TELEPHONE = { target: [177390.5, 6830565.3, 200], distance: 931, bearing: 137.7, pitch: -23.5 };
@@ -347,6 +355,7 @@ if (createShaderModule) {
 }
 const DUREE_POUSSE_BOUTON = 2500; // ms, avec le bouton « Végétation »
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
+const DEPART_PLACEMENT = { target: [177595, 6830285, 215], distance: 300, bearing: 0, pitch: -60 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
 
 // Ombrage gris du sol, éclairé à 45° de haut depuis l'azimut du curseur « Lumière » (nord-ouest au milieu).
@@ -785,7 +794,7 @@ const reglerFinesse = (finesse) => {
   QUALITY_SSE.ultra = ERREUR_ULTRA / finesse;
 };
 
-const DESCENTE = !ELAGAGE && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DESCENTE = !ELAGAGE && !PLACEMENT && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let enDescente = DESCENTE;
 if (DESCENTE) {
   $('carte').style.opacity = 0;
@@ -1156,6 +1165,7 @@ async function poserModele(objet3D) {
     url: modele, position, bearing: cap, visible: visible(),
   });
   modeles.push({ objet, visible });
+  if (PLACEMENT && objet3D.nom === 'Moulin à vent') preparerPlacement(objet, position, cap);
   objet.setVisible(visible()); // la vue a pu changer pendant le chargement
   if (ign) map.setFeatureState('buildings', ign, { hidden: true });
   for (const arbre of arbres) map.setFeatureState('vegetation', arbre, { hidden: true });
@@ -1381,6 +1391,60 @@ $('copier').addEventListener('click', async () => {
   }
 });
 
+// Page « ?moulin » : un clic pose le moulin à vent, le bouton copie la position à envoyer à Claude, qui la publie.
+let moulin = null; // le modèle posé sur la carte
+const poses = []; // positions successives : { x, y, z, cap }
+function preparerPlacement(objet, [x, y, z], cap) {
+  moulin = objet;
+  poses.push({ x, y, z, cap });
+  montrerPlacement();
+}
+
+function montrerPlacement(message) {
+  ficher(message ?? (poses.length > 1
+    ? 'Recliquez pour ajuster. Quand la place est bonne, touchez « Copier la position ».'
+    : "Cliquez à l'endroit où poser le moulin à vent."));
+  $('revenir').disabled = $('valider').disabled = poses.length < 2;
+  $('tourner').disabled = !moulin;
+}
+
+function changerPose(pose) {
+  if (pose) poses.push(pose);
+  const { x, y, z, cap } = poses.at(-1);
+  moulin.setPosition([x, y, z]).setBearing(cap);
+  montrerPlacement();
+}
+
+function poserMoulin(hit) {
+  if (!hit || !moulin) return;
+  // Sur un arbre, le clic donne un point de la cime : le pied de l'arbre est au bon endroit.
+  const arbre = hit.features?.find((f) => f.layer === 'vegetation');
+  const [x, y] = (arbre?.properties.position ?? hit.pos).map((v) => Math.round(v * 10) / 10);
+  changerPose({ x, y, z: map.groundHeight(x, y) ?? hit.pos[2], cap: poses.at(-1).cap });
+}
+
+$('tourner').addEventListener('click', () => {
+  const pose = poses.at(-1);
+  changerPose({ ...pose, cap: (pose.cap + 15) % 360 });
+});
+
+$('revenir').addEventListener('click', () => {
+  poses.pop();
+  changerPose();
+});
+
+$('valider').addEventListener('click', async () => {
+  const { x, y, z, cap } = poses.at(-1);
+  const texte = `Moulin à vent à placer : ${x}, ${y}, altitude ${z.toFixed(1)}, orientation ${Math.round(cap)}`;
+  try {
+    await navigator.clipboard.writeText(texte);
+    montrerPlacement('Position copiée. Collez-la dans la conversation avec Claude.');
+  } catch (e) {
+    console.error(e);
+    montrerPlacement(`Copiez ce texte : ${texte}`);
+  }
+});
+
 // Mention exigée par la Licence Ouverte, ouverte et refermée par le bouton « i ».
 const SOURCES = 'Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Licence Ouverte Etalab 2.0. '
   + 'Relevé LiDAR HD de Cannanot : vol du 12 janvier 2025. '
@@ -1389,13 +1453,14 @@ const SOURCES = 'Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Li
 $('sources').addEventListener('click', () => {
   const ouverte = !$('fiche').hidden && $('fiche').querySelector('p').textContent === SOURCES;
   choisir(null);
-  if (ouverte) return ELAGAGE && montrerElagage();
+  if (ouverte) return ELAGAGE ? montrerElagage() : PLACEMENT && montrerPlacement();
   touche = true;
   ficher({ titre: 'Sources', detail: SOURCES });
 });
 $('fermer').addEventListener('click', () => {
   choisir(null);
   if (ELAGAGE) montrerElagage();
+  if (PLACEMENT) montrerPlacement();
 });
 
 function montrerChemins(visibles) {
@@ -2057,7 +2122,7 @@ try {
   map = await DouarMap.create({
     container: 'carte',
     accessKey: CLE,
-    ...(ELAGAGE ? DEPART_ELAGAGE : DESCENTE ? BRETAGNE.vue : DEPART),
+    ...(ELAGAGE ? DEPART_ELAGAGE : PLACEMENT ? DEPART_PLACEMENT : DESCENTE ? BRETAGNE.vue : DEPART),
     settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
     shaders: { terrain: vue.ombrage, vegetation: ARBRES, roads: ROUTES, post: FINITION },
     keyboard: false,
@@ -2095,7 +2160,7 @@ try {
     doigt.sx = e.offsetX;
     doigt.sy = e.offsetY;
   }, true);
-  map.on('click', ELAGAGE ? choisirArbre : toucher);
+  map.on('click', ELAGAGE ? choisirArbre : PLACEMENT ? poserMoulin : toucher);
   map.on('render', placerPastilles);
   chargerLimite().catch((e) => {
     console.error(e);
@@ -2118,6 +2183,12 @@ try {
   }
   $('commandes').hidden = false;
   if (!ELAGAGE) $('outils').hidden = false;
+  if (PLACEMENT) {
+    $('placement').hidden = false;
+    $('choix').querySelector('button').click(); // vue LiDAR : le sol et ses murs se voient sans les arbres
+    $('analyse').classList.toggle('replie', TELEPHONE.matches);
+    montrerPlacement();
+  }
   if (DESCENTE) {
     descendre().catch((e) => {
       console.error(e);
