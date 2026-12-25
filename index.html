@@ -84,6 +84,10 @@
       #couches [aria-pressed='true'] i { background: var(--vert); }
       #couches [aria-pressed='true'] i::after { transform: translateX(16px); }
 
+      #legende { display: flex; align-items: center; gap: 8px; padding: 0 8px 12px 42px; font-size: 12px; color: var(--discret); }
+      #legende[hidden] { display: none; }
+      #legende b { flex: 1; height: 7px; border-radius: 4px; background: linear-gradient(90deg, #2a68aa, #eeece2 50%, #d6541c); }
+
       /* Outils de la carte. */
       #outils { position: absolute; top: var(--haut); right: calc(env(safe-area-inset-right) + var(--marge)); display: flex; flex-direction: column; gap: 10px; }
       #outils .verre { display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; }
@@ -186,6 +190,10 @@
             <button id="vegetation" type="button" aria-pressed="true" hidden>
               <svg viewBox="0 0 24 24"><path d="M12 21v-8m0 3.500 3-2.500M12 15l-2.500-2"/><path d="M8 17.500a5 5 0 0 1-2.200-9.200 6.300 6.300 0 0 1 12.400 0A5 5 0 0 1 16 17.500Z"/></svg>Végétation<i></i>
             </button>
+            <button id="bosses" type="button" aria-pressed="false" hidden>
+              <svg viewBox="0 0 24 24"><path d="M2.500 13c3.500 0 3.500-7 7-7s3.500 12 7 12 3-5 5-5"/><path d="M2.500 13h19" stroke-dasharray="1.500 3"/></svg>Bosses et creux<i></i>
+            </button>
+            <p id="legende" hidden><span>Creux</span><b></b><span>Bosse</span></p>
             <button id="batiments" type="button" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path d="M3.500 11.500 12 4l8.500 7.500"/><path d="M6 9.500V20h12V9.500"/><path d="M10 20v-5.500h4V20"/></svg>Bâtiments<i></i>
             </button>
@@ -261,6 +269,30 @@ fn surface(s: Surface) -> vec3f {
   let n = normalize(vec3f(s.normal.xy * 1.3, s.normal.z));
   let l = dot(n, vec3f(-0.5, 0.5, 0.7071));
   return vec3f(clamp(0.72 + (l - 0.7071) * 0.8, 0.04, 1.0));
+}`;
+
+// Le même ombrage, couvert par les images de bosses/ là où il y en a. Elles prennent la place de la photo aérienne dans
+// Douar (voir brancherBosses). F.ortho, orthoTex et linearSampler sont internes à Douar 0.9.4.
+const OMBRAGE_BOSSES = `${OMBRAGE.replace('fn surface', 'fn gris')}
+fn surface(s: Surface) -> vec3f {
+  let pas = s.depth * 0.0011; // mètres couverts par un pixel de l'écran
+  var c = vec3f(0.0);
+  var opacite = 0.0;
+  var reste = 1.0;
+  for (var l = 1u; l < F.orthoCount; l++) {
+    let o = F.ortho[l];
+    if (o.w < 0.5 || (o.z / 1024.0 < pas * 0.5 && l + 1u < F.orthoCount && F.ortho[l + 1u].w > 0.5)) { continue; }
+    let uv = vec2f((s.position.x - o.x) / o.z + 0.5, 0.5 - (s.position.y - o.y) / o.z);
+    let bord = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+    if (bord >= 0.498) { continue; }
+    let part = reste * (1.0 - smoothstep(0.42, 0.495, bord));
+    let t = textureSampleLevel(orthoTex, linearSampler, uv, l, 0.0);
+    c += t.rgb * t.a * part;
+    opacite += t.a * part;
+    reste -= part;
+    if (reste < 0.01) { break; }
+  }
+  return mix(gris(s), c / max(opacite, 0.001), opacite);
 }`;
 
 // Sol de la vue 3D : éclaircit la photo des bois, très sombre, et retire le bleu de ses ombres.
@@ -1226,6 +1258,8 @@ async function descendre() {
 // Boutons et couleur des barres du téléphone selon la vue.
 function accorderPage() {
   $('vegetation').hidden = vue !== VUES['3D'];
+  $('bosses').hidden = vue !== VUES.LiDAR;
+  $('legende').hidden = !bosses || vue !== VUES.LiDAR;
   document.documentElement.style.setProperty('--fond', vue.fond);
   document.querySelector('meta[name="theme-color"]').content = vue.fond;
 }
@@ -1254,9 +1288,103 @@ function garderRelief() {
   };
 }
 
+// Bosses et creux, à la demande de seb : chaque point est comparé au sol des 20 m alentour, d'après le LiDAR HD de l'IGN.
+// Images de 500 m de côté à 0,5 m par pixel, nommées par colonne et rangée depuis le sud-ouest, et une vue générale à 2 m.
+const BOSSES = { ouest: 176000, sud: 6828500, colonnes: 10, rangees: 7, cote: 500, fondu: 120 };
+let bosses = false;
+let bossesEnPlace = false; // les images remplacent la photo aérienne dans Douar
+const imagesBosses = new Map();
+function imageBosses(nom) {
+  let image = imagesBosses.get(nom);
+  imagesBosses.delete(nom);
+  image ??= fetch(`bosses/${nom}.webp`)
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .then((b) => createImageBitmap(b));
+  image.catch(() => imagesBosses.delete(nom));
+  imagesBosses.set(nom, image);
+  // Les plus anciennes sont oubliées : 4 Mo chacune une fois ouvertes.
+  for (const cle of [...imagesBosses.keys()].slice(0, -14)) imagesBosses.delete(cle);
+  return image;
+}
+async function dessinerBosses([cx, cy], etendue) {
+  const { ouest, sud, colonnes, rangees, cote, fondu } = BOSSES;
+  const [est, nord] = [ouest + colonnes * cote, sud + rangees * cote];
+  const [x0, y1, e] = [cx - etendue / 2, cy + etendue / 2, 1024 / etendue];
+  const toile = new OffscreenCanvas(1024, 1024);
+  const g = toile.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  const poser = (image, x, y, l, h) => g.drawImage(image, (x - x0) * e, (y1 - y) * e, l * e, h * e);
+  if (etendue > 1000) {
+    if (etendue < 60000) poser(await imageBosses('ensemble'), ouest, nord, est - ouest, nord - sud);
+  } else {
+    const plage = (debut, origine, nombre) => {
+      const de = Math.max(0, Math.floor((debut - origine) / cote));
+      const a = Math.min(nombre - 1, Math.floor((debut + etendue - origine) / cote));
+      return Array.from({ length: Math.max(0, a - de + 1) }, (_, i) => de + i);
+    };
+    const cases = plage(x0, ouest, colonnes).flatMap((i) => plage(y1 - etendue, sud, rangees).map((j) => [i, j]));
+    const images = await Promise.all(cases.map(([i, j]) => imageBosses(`${i}-${j}`)));
+    cases.forEach(([i, j], n) => poser(images[n], ouest + i * cote, sud + (j + 1) * cote, cote, cote));
+  }
+  // Les bords du relevé se fondent dans le relief gris.
+  g.globalCompositeOperation = 'destination-out';
+  for (const [ax, ay, bx, by] of [[ouest, 0, ouest + fondu, 0], [est, 0, est - fondu, 0], [0, sud, 0, sud + fondu], [0, nord, 0, nord - fondu]]) {
+    const degrade = g.createLinearGradient(ax && (ax - x0) * e, ay && (y1 - ay) * e, bx && (bx - x0) * e, by && (y1 - by) * e);
+    degrade.addColorStop(0, '#000');
+    degrade.addColorStop(1, 'transparent');
+    g.fillStyle = degrade;
+    g.fillRect(0, 0, 1024, 1024);
+  }
+  return createImageBitmap(toile);
+}
+// Douar charge la photo aérienne par carrés de plus en plus larges autour de la vue : on y met nos images à la place.
+// Méthodes internes à Douar 0.9.4, à revoir si douar.js est mis à jour.
+function brancherBosses() {
+  const { ortho } = map;
+  const { want, load } = ortho;
+  ortho.want = function (niveau) { return bossesEnPlace ? 'bosses' : want.call(this, niveau); };
+  ortho.load = async function (niveau) {
+    if (!bossesEnPlace) return load.call(this, niveau);
+    const carre = this.levels[niveau];
+    const centre = this.wanted(carre);
+    this.busy = carre.loading = true;
+    try {
+      const image = await dessinerBosses(centre, carre.extent);
+      if (!this.dead && bossesEnPlace) {
+        this.renderer.uploadOrtho(niveau, image);
+        Object.assign(carre, { center: centre, src: 'bosses', server: false, failed: false });
+        this.onChange?.();
+      }
+      image.close();
+    } catch (e) {
+      carre.failed = true;
+      this.nextAt = performance.now() + 3000;
+      console.warn('bosses', e);
+    } finally {
+      this.busy = carre.loading = false;
+      this.pump();
+    }
+  };
+}
+function reglerBosses() {
+  const lidar = VUES.LiDAR;
+  lidar.ombrage = bosses ? OMBRAGE_BOSSES : OMBRAGE;
+  lidar.settings.colorMode = bosses ? 'ortho' : 'shaded'; // Douar ne charge ces carrés que dans ce mode
+  const enPlace = bosses && vue === lidar;
+  if (enPlace === bossesEnPlace) return;
+  bossesEnPlace = enPlace;
+  for (const carre of map.ortho.levels) Object.assign(carre, { center: null, src: null });
+}
+$('bosses').addEventListener('click', () => {
+  bosses = !bosses;
+  $('bosses').setAttribute('aria-pressed', String(bosses));
+  changerVue(vue);
+});
+
 // L'angle de la caméra ne change pas, à la demande de seb.
 function changerVue(nouvelle) {
   vue = nouvelle;
+  reglerBosses();
   reglerFinesse(vue.finesse);
   map.set(vue.settings);
   situerSol();
@@ -1350,6 +1478,7 @@ try {
     montrerCentrage();
   });
   garderRelief();
+  brancherBosses();
   situerSol();
   orienterBoussole();
   map.canvas.addEventListener('pointerdown', () => ouvrirVolet(false));
