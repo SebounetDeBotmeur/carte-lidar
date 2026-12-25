@@ -81,6 +81,8 @@
       #nuage { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; padding: 2px 8px 6px; }
       #nuage label { min-width: 0; }
       #nuage input[type='range'] { display: block; width: 100%; }
+      #nuage #nombre { grid-column: 1 / -1; }
+      #nombre span { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
       #fins svg.fleche { margin-left: auto; width: 18px; height: 18px; transition: transform 0.2s; }
       #fins[aria-expanded='true'] .fleche { transform: rotate(180deg); }
       #couleurs button, #rendus button { width: auto; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgb(22 33 28 / 0.08); }
@@ -228,6 +230,7 @@
               <svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/></svg>Réglages fins<svg class="fleche" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <div id="nuage" class="curseurs" hidden>
+              <label id="nombre"><span>Nombre de points<output></output></span><input id="densite" type="range" min="0" max="4" step="1" /></label>
               <label>Taille des points<input id="grosseur" type="range" min="0.6" max="6" step="0.1" /></label>
               <label>Relief<input id="ombres" type="range" min="0" max="15" /></label>
               <label>Détails<input id="details" type="range" min="0" max="15" /></label>
@@ -1571,12 +1574,12 @@ const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', inten
 const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'adaptive', 'renderScale', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure', 'edlRadius', 'hiddenClasses'].map((c) => [c, VUES.LiDAR.settings[c]]));
 // Départ choisi par Claude, puis rendus tout prêts. « lampe » : direction de la lumière, 0 au nord-ouest.
 const RENDUS = {
-  equilibre: { nom: 'Équilibré', grosseur: 2.6, ombres: 13, details: 4, contours: 6, couleur: 10, clarte: 1.1, lampe: 0, finesse: 0.5, arbres: true },
-  details: { nom: 'Détaillé', grosseur: 2, ombres: 12, details: 11, contours: 8, couleur: 11, clarte: 1.2, lampe: 0, finesse: 0.75, arbres: true },
-  maquette: { nom: 'Maquette', grosseur: 2.6, ombres: 15, details: 7, contours: 6, couleur: 0, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: true },
-  sol: { nom: 'Sous les arbres', grosseur: 3, ombres: 15, details: 7, contours: 3, couleur: 6, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: false },
+  equilibre: { nom: 'Équilibré', grosseur: 2.6, ombres: 13, details: 4, contours: 6, couleur: 10, clarte: 1.1, lampe: 0, finesse: 0.5, densite: 2, arbres: true },
+  details: { nom: 'Détaillé', grosseur: 2, ombres: 12, details: 11, contours: 8, couleur: 11, clarte: 1.2, lampe: 0, finesse: 0.75, densite: 2, arbres: true },
+  maquette: { nom: 'Maquette', grosseur: 2.6, ombres: 15, details: 7, contours: 6, couleur: 0, clarte: 1.15, lampe: 0, finesse: 0.5, densite: 2, arbres: true },
+  sol: { nom: 'Sous les arbres', grosseur: 3, ombres: 15, details: 7, contours: 3, couleur: 6, clarte: 1.15, lampe: 0, finesse: 0.5, densite: 2, arbres: false },
 };
-const CURSEURS_POINTS = ['grosseur', 'ombres', 'details', 'contours', 'couleur', 'clarte', 'lampe', 'finesse'];
+const CURSEURS_POINTS = ['grosseur', 'ombres', 'details', 'contours', 'couleur', 'clarte', 'lampe', 'finesse', 'densite'];
 let rendu = 'equilibre'; // null dès qu'un curseur est touché
 function choisirRendu(cle) {
   rendu = cle;
@@ -1589,15 +1592,38 @@ const reglagesPoints = () => {
   const quart = Math.round(((LUMIERE + n('lampe') + 360) % 360) / 15) % 24;
   return Number(couleurPoints === 'ortho') + 2 * (n('ombres') + 16 * (n('details') + 16 * (n('contours') + 16 * (n('couleur') + 16 * quart))));
 };
+// Du moins au plus de points. Au-delà du dernier niveau de Douar, on demande les points d'un écran plus haut (voir demanderPlus).
+const DENSITES = [
+  { niveau: 'medium', ecran: 1 },
+  { niveau: 'high', ecran: 1 },
+  { niveau: 'ultra', ecran: 1 },
+  { niveau: 'ultra', ecran: 2 },
+  { niveau: 'ultra', ecran: 4 },
+];
+// Méthode interne à Douar 0.9.4, à revoir si douar.js est mis à jour.
+function demanderPlus() {
+  const demande = map.viewBody;
+  if (!demande) return;
+  map.viewBody = function () {
+    const vueDemandee = demande.call(this);
+    if (vueDemandee && scan === 'points' && vue === VUES.LiDAR) vueDemandee.viewport_height *= DENSITES[$('densite').value].ecran;
+    return vueDemandee;
+  };
+}
+function compterPoints() {
+  if (scan !== 'points' || vue !== VUES.LiDAR) return;
+  const n = map.tiles?.stats?.().shownPts;
+  $('nombre').querySelector('output').textContent = n ? `${(n / 1e6).toLocaleString('fr', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} millions affichés` : '';
+}
 const POINTS = () => ({
   terrain: 'points', buildings: 'points', vegetation: 'points',
-  quality: $('finesse').value > 0.7 ? 'high' : 'medium', budgetMB: ORDINATEUR ? 1024 : 384,
+  quality: DENSITES[$('densite').value].niveau, budgetMB: ORDINATEUR ? 2048 : 384,
   // Même finesse en mouvement et à l'arrêt : l'image pleine définition est criblée de points épars, seb la trouvait illisible.
   adaptive: false, renderScale: Number($('finesse').value),
   skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
   colorMode: couleurPoints,
   exposure: Math.min(2, $('clarte').value * (couleurPoints === 'ortho' ? 1.8 : 1)),
-  pointSize: $('grosseur').value * ($('finesse').value > 0.7 ? 1.5 : 1), // Douar réduit les points d'un tiers en 'high'
+  pointSize: ($('grosseur').value * QUALITY_SSE.medium) / QUALITY_SSE[DENSITES[$('densite').value].niveau], // même taille à tous les niveaux
   edlRadius: reglagesPoints(),
   hiddenClasses: $('arbres').getAttribute('aria-pressed') === 'true' ? [65] : [65, 3, 4, 5],
 });
@@ -1888,6 +1914,7 @@ for (const id of CURSEURS_POINTS) $(id).addEventListener('input', () => {
   rendu = null;
   accorderPage();
   map.set(POINTS());
+  if (id === 'densite') map.tiles?.touch?.();
 });
 $('fins').addEventListener('click', () => {
   $('fins').setAttribute('aria-expanded', String($('nuage').hidden));
@@ -1926,8 +1953,8 @@ function changerVue(nouvelle) {
   vue.chemins = chemins;
   vue = nouvelle;
   montrerChemins(vue.chemins);
+  reglerFinesse(vue.finesse); // avant reglerBosses : la taille des points en dépend
   reglerBosses();
-  reglerFinesse(vue.finesse);
   map.set(vue.settings);
   situerSol();
   tourPousse++;
@@ -2044,11 +2071,14 @@ try {
     montrerCentrage();
   });
   garderRelief();
+  demanderPlus();
   brancherBosses();
   situerSol();
   orienterBoussole();
   map.canvas.addEventListener('pointerdown', () => ouvrirVolet(false));
   map.on('idle', cadrerBosses);
+  map.on('idle', compterPoints);
+  map.on('progress', compterPoints);
   map.on('move', () => {
     situerSol();
     cadrerBosses();
