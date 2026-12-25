@@ -985,8 +985,8 @@ function objetTouche(hit) {
     || null;
 }
 
-function decrire({ n, nom, surface, hauteur, altitude }) {
-  if (altitude) return { titre: nom ?? 'Rocher', detail: `Altitude : ${altitude} m` };
+function decrire({ n, nom, surface, hauteur, altitude, note }) {
+  if (altitude) return { titre: nom ?? 'Rocher', detail: `Altitude : ${altitude} m${note ? `, ${note}` : ''}` };
   if (n) return { titre: `Chemin ${n}`, detail: nom.startsWith('Chemin ajouté') ? '' : nom };
   const details = [
     surface && `${surface} m² au sol`,
@@ -1097,7 +1097,7 @@ $('chemins').addEventListener('click', () => {
   afficherChemins();
 });
 
-// Pics nommés par l'IGN autour de Cannanot et rochers de la propriété, chargés au premier clic.
+// Pics nommés par l'IGN, le cadastre de 1812 ou Cassini autour de Cannanot et rochers de la propriété, chargés au premier clic.
 let picsCharges = null;
 $('pics').addEventListener('click', () => {
   pics = !pics;
