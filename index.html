@@ -985,6 +985,30 @@ function accorderPage() {
   document.querySelector('meta[name="theme-color"]').content = vue.fond;
 }
 
+// Douar 0.9.4 ne garde que 1600 tuiles de relief. Une vue fine en dessine plus de 1000 : en tournant, il jetait celles
+// qu'il allait redessiner, et tout le relief redevenait flou un instant. On en garde davantage (8 Ko par tuile).
+// Méthode interne à Douar, à revoir si douar.js est mis à jour.
+const TUILES_RELIEF = ORDINATEUR ? 12000 : 6000;
+function garderRelief() {
+  const { meshes } = map;
+  const evincer = meshes?.evict;
+  if (!evincer || !meshes.terrain) return;
+  meshes.evict = function (instant) {
+    const toutes = this.terrain;
+    // Au-delà du plafond, seules les plus anciennes sont proposées à l'éviction.
+    const anciennes = toutes.size > TUILES_RELIEF
+      ? [...toutes].sort((a, b) => a[1].lastUsed - b[1].lastUsed).slice(0, 4000)
+      : [];
+    this.terrain = new Map(anciennes);
+    try {
+      evincer.call(this, instant);
+      for (const [cle] of anciennes) if (!this.terrain.has(cle)) toutes.delete(cle);
+    } finally {
+      this.terrain = toutes;
+    }
+  };
+}
+
 // L'angle de la caméra ne change pas, à la demande de seb.
 function changerVue(nouvelle) {
   vue = nouvelle;
@@ -1054,6 +1078,7 @@ try {
     centrer = false;
     montrerCentrage();
   });
+  garderRelief();
   situerSol();
   map.on('move', () => {
     situerSol();
