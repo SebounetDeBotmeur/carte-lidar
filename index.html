@@ -228,7 +228,7 @@
               <svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/></svg>Réglages fins<svg class="fleche" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <div id="nuage" class="curseurs" hidden>
-              <label>Taille des points<input id="grosseur" type="range" min="0.6" max="4" step="0.1" /></label>
+              <label>Taille des points<input id="grosseur" type="range" min="0.6" max="6" step="0.1" /></label>
               <label>Relief<input id="ombres" type="range" min="0" max="15" /></label>
               <label>Détails<input id="details" type="range" min="0" max="15" /></label>
               <label>Contours<input id="contours" type="range" min="0" max="15" /></label>
@@ -332,7 +332,13 @@ const DUREE_POUSSE = 5000; // ms, les arbres apparaissent et grandissent après 
 const { createShaderModule } = globalThis.GPUDevice?.prototype ?? {};
 if (createShaderModule) {
   GPUDevice.prototype.createShaderModule = function (options) {
-    const code = options.code.replace('bitcast<f32>(b.x) * F.trees.x *', 'bitcast<f32>(b.x) * min(F.trees.x, pow(F.trees.x, 0.3)) *');
+    const code = options.code
+      .replace('bitcast<f32>(b.x) * F.trees.x *', 'bitcast<f32>(b.x) * min(F.trees.x, pow(F.trees.x, 0.3)) *')
+      // Points LiDAR : de près, ils gardent une taille en mètres et se touchent, au lieu de laisser voir le vide entre eux.
+      .replace(
+        'clamp(max(F.pointPx, T.pointSizeM * F.projScale / max(depth, 1e-3)), 1.0, 48.0 * F.sizeScale)',
+        'clamp(max(F.pointPx, max(T.pointSizeM, 0.05 * F.pointPx / F.sizeScale) * F.projScale / max(depth, 1e-3)), 1.0, 160.0 * F.sizeScale)',
+      );
     return createShaderModule.call(this, { ...options, code });
   };
 }
@@ -1565,10 +1571,10 @@ const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', inten
 const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'adaptive', 'renderScale', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure', 'edlRadius', 'hiddenClasses'].map((c) => [c, VUES.LiDAR.settings[c]]));
 // Départ choisi par Claude, puis rendus tout prêts. « lampe » : direction de la lumière, 0 au nord-ouest.
 const RENDUS = {
-  equilibre: { nom: 'Équilibré', grosseur: 1.8, ombres: 9, details: 4, contours: 3, couleur: 10, clarte: 1, lampe: 0, finesse: 0.5, arbres: true },
-  details: { nom: 'Détaillé', grosseur: 1.2, ombres: 11, details: 12, contours: 8, couleur: 11, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: true },
-  maquette: { nom: 'Maquette', grosseur: 1.8, ombres: 14, details: 6, contours: 5, couleur: 0, clarte: 1, lampe: 0, finesse: 0.5, arbres: true },
-  sol: { nom: 'Sous les arbres', grosseur: 2.6, ombres: 15, details: 6, contours: 2, couleur: 5, clarte: 1.05, lampe: 0, finesse: 0.5, arbres: false },
+  equilibre: { nom: 'Équilibré', grosseur: 3.4, ombres: 13, details: 4, contours: 6, couleur: 10, clarte: 1.1, lampe: 0, finesse: 0.5, arbres: true },
+  details: { nom: 'Détaillé', grosseur: 2, ombres: 12, details: 11, contours: 8, couleur: 11, clarte: 1.2, lampe: 0, finesse: 0.75, arbres: true },
+  maquette: { nom: 'Maquette', grosseur: 3.4, ombres: 15, details: 7, contours: 6, couleur: 0, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: true },
+  sol: { nom: 'Sous les arbres', grosseur: 4.4, ombres: 15, details: 7, contours: 3, couleur: 6, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: false },
 };
 const CURSEURS_POINTS = ['grosseur', 'ombres', 'details', 'contours', 'couleur', 'clarte', 'lampe', 'finesse'];
 let rendu = 'equilibre'; // null dès qu'un curseur est touché
@@ -1585,13 +1591,13 @@ const reglagesPoints = () => {
 };
 const POINTS = () => ({
   terrain: 'points', buildings: 'points', vegetation: 'points',
-  quality: ORDINATEUR ? 'high' : 'auto', budgetMB: ORDINATEUR ? 1024 : 384,
+  quality: $('finesse').value > 0.7 ? 'high' : 'medium', budgetMB: ORDINATEUR ? 1024 : 384,
   // Même finesse en mouvement et à l'arrêt : l'image pleine définition est criblée de points épars, seb la trouvait illisible.
   adaptive: false, renderScale: Number($('finesse').value),
   skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
   colorMode: couleurPoints,
   exposure: Math.min(2, $('clarte').value * (couleurPoints === 'ortho' ? 1.8 : 1)),
-  pointSize: Number($('grosseur').value),
+  pointSize: $('grosseur').value * ($('finesse').value > 0.7 ? 1.5 : 1), // Douar réduit les points d'un tiers en 'high'
   edlRadius: reglagesPoints(),
   hiddenClasses: $('arbres').getAttribute('aria-pressed') === 'true' ? [65] : [65, 3, 4, 5],
 });
