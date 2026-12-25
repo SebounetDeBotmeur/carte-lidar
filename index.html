@@ -1571,10 +1571,10 @@ const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', inten
 const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'adaptive', 'renderScale', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure', 'edlRadius', 'hiddenClasses'].map((c) => [c, VUES.LiDAR.settings[c]]));
 // Départ choisi par Claude, puis rendus tout prêts. « lampe » : direction de la lumière, 0 au nord-ouest.
 const RENDUS = {
-  equilibre: { nom: 'Équilibré', grosseur: 3.4, ombres: 13, details: 4, contours: 6, couleur: 10, clarte: 1.1, lampe: 0, finesse: 0.5, arbres: true },
+  equilibre: { nom: 'Équilibré', grosseur: 2.6, ombres: 13, details: 4, contours: 6, couleur: 10, clarte: 1.1, lampe: 0, finesse: 0.5, arbres: true },
   details: { nom: 'Détaillé', grosseur: 2, ombres: 12, details: 11, contours: 8, couleur: 11, clarte: 1.2, lampe: 0, finesse: 0.75, arbres: true },
-  maquette: { nom: 'Maquette', grosseur: 3.4, ombres: 15, details: 7, contours: 6, couleur: 0, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: true },
-  sol: { nom: 'Sous les arbres', grosseur: 4.4, ombres: 15, details: 7, contours: 3, couleur: 6, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: false },
+  maquette: { nom: 'Maquette', grosseur: 2.6, ombres: 15, details: 7, contours: 6, couleur: 0, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: true },
+  sol: { nom: 'Sous les arbres', grosseur: 3, ombres: 15, details: 7, contours: 3, couleur: 6, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: false },
 };
 const CURSEURS_POINTS = ['grosseur', 'ombres', 'details', 'contours', 'couleur', 'clarte', 'lampe', 'finesse'];
 let rendu = 'equilibre'; // null dès qu'un curseur est touché
@@ -1883,6 +1883,7 @@ for (const [groupe, choix, choisirUn] of [
   }
 }
 choisirRendu(rendu);
+$('fins').setAttribute('aria-expanded', String(ORDINATEUR)); // repliés au départ sur téléphone, faute de place
 for (const id of CURSEURS_POINTS) $(id).addEventListener('input', () => {
   rendu = null;
   accorderPage();
