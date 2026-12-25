@@ -81,8 +81,6 @@
       #nuage { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; padding: 2px 8px 6px; }
       #nuage label { min-width: 0; }
       #nuage input[type='range'] { display: block; width: 100%; }
-      #nuage #hd { display: flex; flex-direction: column; align-items: flex-start; cursor: pointer; }
-      #nuage #densite { flex: none; width: 20px; height: 20px; margin: 4px 0; }
       #fins svg.fleche { margin-left: auto; width: 18px; height: 18px; transition: transform 0.2s; }
       #fins[aria-expanded='true'] .fleche { transform: rotate(180deg); }
       #couleurs button, #rendus button { width: auto; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgb(22 33 28 / 0.08); }
@@ -237,7 +235,7 @@
               <label>Couleur<input id="couleur" type="range" min="0" max="15" /></label>
               <label>Luminosité<input id="clarte" type="range" min="0.5" max="1.5" step="0.05" /></label>
               <label>Lumière<input id="lampe" type="range" min="-180" max="180" step="15" aria-label="Direction de la lumière sur les points" /></label>
-              <label id="hd">Haute définition<input id="densite" type="checkbox" /></label>
+              <label>Finesse<input id="finesse" type="range" min="0.35" max="1" step="0.05" /></label>
             </div>
             <button id="arbres" type="button" aria-pressed="true" hidden>
               <svg viewBox="0 0 24 24"><path d="M12 21v-5"/><path d="m12 3-6 8h3l-4 5h14l-4-5h3Z"/></svg>Arbres<i></i>
@@ -619,6 +617,7 @@ fn lieu(q: vec2f, d: f32) -> vec3f { // position depuis la caméra
 fn post(p: Pixel) -> vec3f {
   var c = p.color;
   var d = p.depth;
+  let grain = 1.0 / max(C.size.z, 0.3); // pixels du canevas par pixel dessiné, selon la finesse
   // Un trou : la plupart des voisins sont nettement devant. Il prend leur couleur.
   let ici = select(d, 1e9, d == 0.0);
   for (var e = 1; e < 4; e++) {
@@ -626,7 +625,7 @@ fn post(p: Pixel) -> vec3f {
     var teinte = vec3f(0.0);
     var fond = 0.0;
     for (var i = 0; i < 8; i++) {
-      let q = p.pixel + TOUR[i] * f32(e) * 1.5;
+      let q = p.pixel + TOUR[i] * f32(e) * 1.2 * grain;
       let v = sceneDepth(q);
       if (v > 0.0 && v < ici * 0.985 - 0.3) { n += 1.0; teinte += sceneColor(q); fond += v; }
     }
@@ -671,21 +670,21 @@ fn post(p: Pixel) -> vec3f {
   var fin = 0.0;
   var bord = 0.0;
   var voisine = vec3f(0.0);
-  let pas = clamp(0.35 * metre, 1.5, 14.0);
+  let pas = clamp(0.35 * metre, 1.2 * grain, 14.0);
   for (var i = 0; i < 8; i++) {
     let v = sceneDepth(p.pixel + TOUR[i] * pas);
     fin += clamp((d - select(v, d, v == 0.0)) * metre / pas, -1.5, 1.5) / 8.0;
-    let w = sceneDepth(p.pixel + TOUR[i] * 1.5);
-    bord += max(0.0, log2(d) - log2(select(w, d, w == 0.0))) / 8.0;
+    let w = sceneDepth(p.pixel + TOUR[i] * 1.2 * grain);
+    bord += smoothstep(0.5, 2.5, d - select(w, d, w == 0.0)) / 8.0;
     voisine += sceneColor(p.pixel + TOUR[i] * pas) / 8.0;
   }
   if (!photo) { c = max(c + (c - voisine) * 0.8 * detail, vec3f(0.0)); }
   // Couleur : à zéro, une maquette de plâtre ; au-delà de 1, des teintes plus vives.
   let gris = vec3f(dot(c, vec3f(0.299, 0.587, 0.114)));
-  c = select(gris + (c - gris) * vif, mix(vec3f(0.86, 0.85, 0.82), c, vif), vif < 1.0);
-  c *= exp(-1.6 * detail * fin) * exp(-min(bord * 160.0, 2.5) * trait_);
+  c = select(gris + (c - gris) * vif, mix(vec3f(0.64, 0.63, 0.6), c, vif), vif < 1.0);
+  c *= clamp(exp(-1.2 * detail * fin), 0.45, 1.2) * (1.0 - 0.85 * trait_ * smoothstep(0.1, 0.6, bord));
   let jour = dot(normalize(normale + vec3f(0.0, 0.0, 0.001)), normalize(vec3f(0.85 * sin(azimut), 0.85 * cos(azimut), 0.75)));
-  let clarte = (0.42 + 0.8 * clamp(jour, 0.0, 1.0)) * exp(-0.65 * creux);
+  let clarte = (0.42 + 0.8 * clamp(jour, 0.0, 1.0)) * exp(-0.65 * max(creux, -0.35));
   return clamp(c * mix(1.0, clarte, force), vec3f(0.0), vec3f(1.0));
 }`;
 
@@ -1563,15 +1562,15 @@ const SCANS = {
   points: { nom: 'Points' },
 };
 const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', intensity: 'Intensité', returns: 'Échos', ortho: 'Photo' };
-const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure', 'edlRadius', 'hiddenClasses'].map((c) => [c, VUES.LiDAR.settings[c]]));
+const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'adaptive', 'renderScale', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure', 'edlRadius', 'hiddenClasses'].map((c) => [c, VUES.LiDAR.settings[c]]));
 // Départ choisi par Claude, puis rendus tout prêts. « lampe » : direction de la lumière, 0 au nord-ouest.
 const RENDUS = {
-  equilibre: { nom: 'Équilibré', grosseur: 1.8, ombres: 9, details: 4, contours: 3, couleur: 10, clarte: 1, lampe: 0, arbres: true },
-  details: { nom: 'Détaillé', grosseur: 1.2, ombres: 11, details: 12, contours: 8, couleur: 11, clarte: 1.15, lampe: 0, arbres: true },
-  maquette: { nom: 'Maquette', grosseur: 1.8, ombres: 14, details: 6, contours: 5, couleur: 0, clarte: 1, lampe: 0, arbres: true },
-  sol: { nom: 'Sous les arbres', grosseur: 2.6, ombres: 15, details: 6, contours: 2, couleur: 5, clarte: 1.05, lampe: 0, arbres: false },
+  equilibre: { nom: 'Équilibré', grosseur: 1.8, ombres: 9, details: 4, contours: 3, couleur: 10, clarte: 1, lampe: 0, finesse: 0.5, arbres: true },
+  details: { nom: 'Détaillé', grosseur: 1.2, ombres: 11, details: 12, contours: 8, couleur: 11, clarte: 1.15, lampe: 0, finesse: 0.5, arbres: true },
+  maquette: { nom: 'Maquette', grosseur: 1.8, ombres: 14, details: 6, contours: 5, couleur: 0, clarte: 1, lampe: 0, finesse: 0.5, arbres: true },
+  sol: { nom: 'Sous les arbres', grosseur: 2.6, ombres: 15, details: 6, contours: 2, couleur: 5, clarte: 1.05, lampe: 0, finesse: 0.5, arbres: false },
 };
-const CURSEURS_POINTS = ['grosseur', 'ombres', 'details', 'contours', 'couleur', 'clarte', 'lampe'];
+const CURSEURS_POINTS = ['grosseur', 'ombres', 'details', 'contours', 'couleur', 'clarte', 'lampe', 'finesse'];
 let rendu = 'equilibre'; // null dès qu'un curseur est touché
 function choisirRendu(cle) {
   rendu = cle;
@@ -1586,7 +1585,9 @@ const reglagesPoints = () => {
 };
 const POINTS = () => ({
   terrain: 'points', buildings: 'points', vegetation: 'points',
-  quality: $('densite').checked ? (ORDINATEUR ? 'ultra' : 'high') : ORDINATEUR ? 'high' : 'auto', budgetMB: ORDINATEUR ? 1024 : 384,
+  quality: ORDINATEUR ? 'high' : 'auto', budgetMB: ORDINATEUR ? 1024 : 384,
+  // Même finesse en mouvement et à l'arrêt : l'image pleine définition est criblée de points épars, seb la trouvait illisible.
+  adaptive: false, renderScale: Number($('finesse').value),
   skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
   colorMode: couleurPoints,
   exposure: Math.min(2, $('clarte').value * (couleurPoints === 'ortho' ? 1.8 : 1)),
@@ -1876,8 +1877,8 @@ for (const [groupe, choix, choisirUn] of [
   }
 }
 choisirRendu(rendu);
-for (const id of [...CURSEURS_POINTS, 'densite']) $(id).addEventListener('input', () => {
-  if (id !== 'densite') rendu = null;
+for (const id of CURSEURS_POINTS) $(id).addEventListener('input', () => {
+  rendu = null;
   accorderPage();
   map.set(POINTS());
 });
