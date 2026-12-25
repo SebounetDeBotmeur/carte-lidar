@@ -1,0 +1,1376 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Cannanot, carte 3D</title>
+    <meta name="theme-color" content="#b9d0df" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Cannanot" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icone.png?v=2" />
+    <link rel="icon" href="icone.png?v=2" />
+    <style>
+      :root {
+        --marge: 16px;
+        --encre: #16211c;
+        --discret: #5a6762;
+        --vert: #2c7a4b;
+        --bleu: #0a6cff;
+        --verre: rgb(255 255 255 / 0.84);
+        --filet: rgb(22 33 28 / 0.1);
+        --ombre: 0 0 0 0.5px rgb(22 33 28 / 0.14), 0 8px 28px rgb(22 33 28 / 0.18);
+        --fond: #b9d0df;
+        --haut: calc(env(safe-area-inset-top) + var(--marge));
+        --bas: max(env(safe-area-inset-bottom), var(--marge));
+      }
+      * { box-sizing: border-box; }
+      html { background: var(--fond); }
+      html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+      body {
+        font: 15px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        color: var(--encre);
+        background: var(--fond);
+        -webkit-font-smoothing: antialiased;
+      }
+      [hidden] { display: none !important; }
+      h1, h2, p { margin: 0; }
+      svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+      /* La carte passe sous les barres de Safari ; les boutons restent dans la zone visible. */
+      #fond { position: absolute; top: 0; left: 0; right: 0; height: 100%; height: max(100%, 100lvh); -webkit-user-select: none; user-select: none; }
+      #carte { position: absolute; inset: 0; touch-action: none; transition: opacity 0.8s; }
+      #vue { position: fixed; inset: 0; z-index: 5; pointer-events: none; -webkit-user-select: none; user-select: none; }
+      #vue button { pointer-events: auto; }
+      .verre {
+        background: var(--verre);
+        -webkit-backdrop-filter: blur(24px) saturate(1.7);
+        backdrop-filter: blur(24px) saturate(1.7);
+        border-radius: 18px;
+        box-shadow: var(--ombre);
+      }
+
+      button {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        font: inherit;
+        color: inherit;
+        background: none;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      button:focus-visible { outline: 3px solid var(--bleu); outline-offset: 2px; }
+
+      /* Panneau : le lieu, le choix du fond et les calques. */
+      #commandes { position: absolute; top: var(--haut); left: calc(env(safe-area-inset-left) + var(--marge)); width: 264px; display: flex; flex-direction: column; gap: 10px; }
+      #titre { padding: 14px 16px 13px; }
+      #titre h1 { font-size: 21px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
+      #titre p { margin-top: 2px; font-size: 13px; color: var(--discret); }
+      #reglages { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+      #choix { display: flex; padding: 3px; border-radius: 11px; background: rgb(22 33 28 / 0.08); }
+      #choix button { flex: 1; min-height: 34px; padding: 0 14px; border-radius: 8.5px; font-weight: 600; font-size: 14px; color: var(--discret); transition: background 0.2s, color 0.2s; }
+      #choix button[aria-pressed='true'] { color: var(--encre); background: #fff; box-shadow: 0 1px 3px rgb(22 33 28 / 0.22); }
+      #calques { display: none; }
+      #couches button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 8px; border-radius: 11px; font-weight: 500; text-align: left; }
+      #couches button + button { position: relative; }
+      #couches button + button::before { content: ''; position: absolute; top: 0; left: 42px; right: 8px; height: 0.5px; background: var(--filet); }
+      #couches svg { width: 22px; height: 22px; color: var(--discret); transition: color 0.2s; }
+      #couches i { position: relative; flex: none; margin-left: auto; width: 42px; height: 26px; border-radius: 13px; background: rgb(22 33 28 / 0.18); transition: background 0.2s; }
+      #couches i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 0.2s; }
+      #couches [aria-pressed='true'] svg { color: var(--vert); }
+      #couches [aria-pressed='true'] i { background: var(--vert); }
+      #couches [aria-pressed='true'] i::after { transform: translateX(16px); }
+
+      /* Outils de la carte. */
+      #outils { position: absolute; top: var(--haut); right: calc(env(safe-area-inset-right) + var(--marge)); display: flex; flex-direction: column; gap: 10px; }
+      #outils .verre { display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; }
+      #outils button { display: grid; place-items: center; width: 44px; height: 44px; transition: background 0.15s, color 0.15s; }
+      #outils button + button { border-top: 0.5px solid var(--filet); }
+      #outils button:focus-visible { outline-offset: -4px; border-radius: 14px; }
+      #outils svg { width: 22px; height: 22px; }
+      #position[aria-pressed='true'] { color: var(--bleu); }
+      #position[aria-pressed='true'] svg { fill: currentColor; }
+      @media (hover: hover) {
+        #outils button:hover, #couches button:hover, #fermer:hover { background: rgb(22 33 28 / 0.06); }
+      }
+      @media (hover: none) { #zoom { display: none !important; } }
+      button:active { opacity: 0.6; }
+
+      /* Fiche de l'objet touché, et messages. */
+      #bas { position: absolute; left: 50%; bottom: var(--bas); width: min(400px, calc(100% - 2 * var(--marge))); transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; }
+      #fiche { display: flex; align-items: flex-start; gap: 12px; padding: 13px 10px 14px 18px; pointer-events: auto; -webkit-user-select: text; user-select: text; animation: monter 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+      #fiche div { flex: 1; min-width: 0; align-self: center; overflow-wrap: anywhere; }
+      #fiche h2 { font-size: 17px; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; }
+      #fiche p { color: var(--discret); max-height: 34vh; overflow: auto; }
+      #fiche h2 + p { margin-top: 2px; }
+      #fermer { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--discret); }
+      #fermer svg { width: 18px; height: 18px; stroke-width: 2.2; }
+      #etat { position: absolute; top: var(--haut); left: 50%; transform: translateX(-50%); max-width: calc(100% - 160px); padding: 8px 16px; border-radius: 18px; font-size: 14px; font-weight: 500; text-align: center; }
+      #message { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; padding: 32px; font-size: 17px; text-align: center; background: #eef2ef; }
+      @keyframes monter { from { opacity: 0; transform: translateY(12px); } }
+
+      #elagage { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+      #elagage button { min-height: 44px; padding: 0 18px; border-radius: 14px; font-weight: 600; background: #fff; box-shadow: var(--ombre); }
+      #elagage #supprimer { color: #fff; background: #b3261e; }
+      #elagage button:disabled { opacity: 0.55; }
+
+      /* Ouverture : le nom du lieu pendant la descente, puis les commandes. */
+      #accueil { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: #fff; text-shadow: 0 2px 28px rgb(10 30 40 / 0.55), 0 1px 3px rgb(10 30 40 / 0.35); opacity: 0; transition: opacity 0.9s; }
+      #accueil b { font-size: clamp(44px, 9vw, 84px); line-height: 1; font-weight: 700; letter-spacing: -0.035em; }
+      #accueil span { margin-top: 12px; font-size: clamp(17px, 2.2vw, 22px); font-weight: 500; }
+      #commandes, #outils, #bas { transition: opacity 0.6s; }
+      .ouverture #accueil { opacity: 1; }
+      .ouverture #commandes, .ouverture #outils, .ouverture #bas { opacity: 0; }
+
+      /* Noms posés sur la carte. */
+      #pastilles { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+      #pastilles span { position: absolute; top: 0; left: 0; white-space: nowrap; font-size: 13px; line-height: 1; font-weight: 600; letter-spacing: -0.005em; will-change: transform; transition: opacity 0.2s; }
+      #pastilles .efface { opacity: 0; }
+      #pastilles .batiment { padding: 6px 10px 7px; border-radius: 9px; background: rgb(255 255 255 / 0.95); box-shadow: 0 0 0 0.5px rgb(22 33 28 / 0.12), 0 2px 8px rgb(22 33 28 / 0.28); }
+      #pastilles .batiment::after { content: ''; position: absolute; left: 50%; bottom: -4px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 0 0 2px 0; background: inherit; transform: rotate(45deg); }
+      #pastilles .lieu { display: flex; align-items: center; gap: 6px; color: var(--couleur); text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 5px #fff, 0 0 5px #fff; }
+      #pastilles .lieu svg { width: 26px; height: 26px; padding: 5px; border-radius: 50%; color: #fff; fill: #fff; stroke: none; background: var(--couleur); box-shadow: 0 0 0 2px #fff, 0 2px 8px rgb(22 33 28 / 0.35); }
+      #pastilles .pic { display: grid; justify-items: center; gap: 2px; color: #2b332f; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff, 0 0 6px #fff, 0 0 8px #fff; }
+      #pastilles .pic small { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      #pastilles .pic svg { width: 12px; height: 10px; margin-top: 2px; fill: #2b332f; stroke: #fff; stroke-width: 2; paint-order: stroke; }
+      #pastilles .eau { font-style: italic; font-weight: 600; }
+
+      /* Téléphone : le lieu en haut, les réglages en bas, les calques dans un volet. */
+      @media (max-width: 640px) {
+        :root { --marge: 12px; }
+        #commandes { inset: 0; width: auto; }
+        #titre { position: absolute; top: var(--haut); left: calc(env(safe-area-inset-left) + var(--marge)); padding: 9px 14px 10px; border-radius: 14px; }
+        #titre h1 { font-size: 17px; }
+        #titre p { margin-top: 1px; font-size: 12px; }
+        #reglages { position: absolute; left: var(--marge); right: var(--marge); bottom: var(--bas); flex-direction: row; flex-wrap: wrap; align-items: stretch; }
+        #choix { flex: 1; }
+        #choix button { min-height: 40px; }
+        #calques { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 11px; font-weight: 600; font-size: 14px; background: rgb(22 33 28 / 0.08); }
+        #calques svg { width: 20px; height: 20px; }
+        #calques[aria-expanded='true'] { color: #fff; background: var(--vert); }
+        #couches { order: -1; flex-basis: 100%; }
+        #couches:not(.ouvert) { display: none; }
+        #couches.ouvert { animation: monter 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+        #bas { bottom: calc(var(--bas) + 72px); }
+        .volet #bas { display: none; }
+        .elagage #bas { bottom: var(--bas); }
+      }
+      @media (max-height: 460px) and (min-width: 641px) { #titre { display: none; } }
+      @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+    </style>
+  </head>
+  <body>
+    <div id="fond">
+      <div id="carte"></div>
+      <div id="pastilles" aria-hidden="true"></div>
+    </div>
+    <div id="vue">
+      <div id="accueil" aria-hidden="true"><b>Cannanot</b><span>Sizun, Finistère</span></div>
+      <p id="message" role="alert" hidden></p>
+      <div id="commandes" hidden>
+        <header id="titre" class="verre"><h1>Cannanot</h1><p>Sizun, Finistère</p></header>
+        <div id="reglages" class="verre">
+          <div id="choix" role="group" aria-label="Fond de carte"></div>
+          <button id="calques" type="button" aria-expanded="false" aria-controls="couches">
+            <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3.5 12.5 8.500 4.700 8.500-4.700M3.500 16.700 12 21.400l8.500-4.700"/></svg>Calques
+          </button>
+          <div id="couches" role="group" aria-label="Calques">
+            <button id="vegetation" type="button" aria-pressed="true" hidden>
+              <svg viewBox="0 0 24 24"><path d="M12 21v-8m0 3.500 3-2.500M12 15l-2.500-2"/><path d="M8 17.500a5 5 0 0 1-2.200-9.200 6.300 6.300 0 0 1 12.400 0A5 5 0 0 1 16 17.500Z"/></svg>Végétation<i></i>
+            </button>
+            <button id="batiments" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M3.500 11.500 12 4l8.500 7.500"/><path d="M6 9.500V20h12V9.500"/><path d="M10 20v-5.500h4V20"/></svg>Bâtiments<i></i>
+            </button>
+            <button id="chemins" type="button" aria-pressed="true">
+              <svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3.500 3.500 0 0 0 0-7H8a3.500 3.500 0 0 1 0-7h8"/></svg>Chemins et eau<i></i>
+            </button>
+            <button id="pics" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M2.500 19.500 9 7l4.200 8 2.300-4 6 8.500Z"/><path d="m7 11 2 1.500 2-1.500"/></svg>Pics et altitudes<i></i>
+            </button>
+            <button id="cadastre" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M4 5.500 20 4v15L4 20.500Z"/><path d="m11 5 .5 14.800M4 12.500l7.200-.7M11.300 9.500 20 8.700"/></svg>Cadastre<i></i>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div id="outils" hidden>
+        <div class="verre">
+          <button id="nord" type="button" aria-label="Orienter vers le nord"><svg viewBox="0 0 24 24" stroke="none"><path d="M12 2.500 15.600 12H8.400Z" fill="#e5484d"/><path d="M12 21.500 8.400 12h7.200Z" fill="#a9b3ae"/></svg></button>
+          <button id="ensemble" type="button" aria-label="Revenir à la vue d'ensemble"><svg viewBox="0 0 24 24"><path d="M4 9V5.500A1.500 1.500 0 0 1 5.500 4H9m6 0h3.500A1.500 1.500 0 0 1 20 5.500V9m0 6v3.500a1.500 1.500 0 0 1-1.500 1.500H15m-6 0H5.500A1.500 1.500 0 0 1 4 18.500V15"/></svg></button>
+          <button id="position" type="button" aria-pressed="false" aria-label="Ma position"><svg viewBox="0 0 24 24"><path d="M20.500 3.500 3.500 10.700l7.300 2.500 2.500 7.300Z"/></svg></button>
+        </div>
+        <div id="zoom" class="verre">
+          <button id="plus" type="button" aria-label="Zoomer"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button id="moins" type="button" aria-label="Dézoomer"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        </div>
+        <div class="verre">
+          <button id="sources" type="button" aria-label="Sources des données"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 11.200V16M12 8v.01"/></svg></button>
+        </div>
+      </div>
+      <p id="etat" class="verre" role="status" hidden></p>
+      <div id="bas">
+        <section id="fiche" class="verre" role="status" hidden>
+          <div><h2></h2><p></p></div>
+          <button id="fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </section>
+        <div id="elagage" hidden>
+          <button id="supprimer" type="button" disabled>Supprimer</button>
+          <button id="retablir" type="button" disabled>Annuler la dernière suppression</button>
+          <button id="copier" type="button" disabled>Copier la liste</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module">
+import { DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toL93, toWgs84, zonageLabels } from './douar.js';
+
+const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
+// L'adresse avec ?arbres ouvre le mode de suppression des arbres, vu de haut.
+const ELAGAGE = new URLSearchParams(location.search).has('arbres');
+// Vues d'ouverture choisies par seb, d'après ses captures (Cannanot, Sizun) : point regardé en Lambert 93 et altitude IGN69.
+// Ordinateur : souris ou pavé tactile, et fenêtre plus large que haute.
+const DEPART_TELEPHONE = { target: [177390.5, 6830565.3, 200], distance: 931, bearing: 137.7, pitch: -23.5 };
+const ORDINATEUR = matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth > innerHeight;
+const DEPART_ORDINATEUR = { target: [177502.2, 6830399.7, 205], distance: 315, bearing: 143.3, pitch: -41.0 };
+// La carte s'ouvre sur la Bretagne puis descend vers DEPART ; `photos` : niveaux de la photo aérienne à attendre avant.
+const DEPART = ORDINATEUR ? DEPART_ORDINATEUR : DEPART_TELEPHONE;
+const BRETAGNE = ORDINATEUR
+  ? { vue: { target: [231430, 6805630, 0], distance: 152440, bearing: 13.1, pitch: -74.3 }, photos: [5, 6, 7] }
+  : { vue: { target: [255000, 6720500, 0], distance: 742000, bearing: 6.9, pitch: -85.2 }, photos: [6, 7, 8] };
+const DUREE_DESCENTE = 7000; // ms
+const DUREE_POUSSE = 5000; // ms, les arbres apparaissent et grandissent après la descente
+const DUREE_POUSSE_BOUTON = 2500; // ms, avec le bouton « Végétation »
+const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
+const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
+
+// Ombrage gris du sol, éclairé depuis le nord-ouest (azimut 315°, hauteur 45°).
+const OMBRAGE = `
+fn surface(s: Surface) -> vec3f {
+  let n = normalize(vec3f(s.normal.xy * 1.3, s.normal.z));
+  let l = dot(n, vec3f(-0.5, 0.5, 0.7071));
+  return vec3f(clamp(0.72 + (l - 0.7071) * 0.8, 0.04, 1.0));
+}`;
+
+// Sol de la vue 3D : éclaircit la photo des bois, très sombre, et retire le bleu de ses ombres.
+const SOL_CLAIR = `
+fn surface(s: Surface) -> vec3f {
+  let c = max(s.color, vec3f(0.004));
+  let l = dot(c, vec3f(0.299, 0.587, 0.114));
+  let ombre = 1.0 - smoothstep(0.08, 0.5, l);
+  let clair = 1.12 * mix(pow(l, 0.7), pow(l, 0.42), ombre);
+  return clamp(mix(c * clair / l, clair * vec3f(0.96, 1.07, 0.76), ombre * 0.85), vec3f(0.0), vec3f(1.0));
+}`;
+
+// Relief LiDAR en herbe, à la demande de seb : sol de la vue 3D à l'intérieur de la propriété, la photo restant autour.
+// Vert mesuré sur la photo des prés voisins, éclairage de la vue LiDAR adouci, vert un peu plus clair sur les hauteurs.
+// `s.world` se répète tous les 1024 m : la caméra est située par `situerSol`, dans le réglage carteOutline (F.carte.x),
+// que cette coloration n'emploie pas. Détail interne à Douar 0.9.4, à revoir si douar.js est mis à jour.
+const ORIGINE = [177500, 6830250]; // Lambert 93, au milieu de la propriété
+const CASE = 512; // mètres
+function situerSol() {
+  const [cx, cy] = [0, 1].map((i) => Math.round((map.camera.state.pos[i] - ORIGINE[i]) / CASE));
+  const loin = Math.max(Math.abs(cx), Math.abs(cy)) > 500;
+  const repere = loin ? 0 : 1 + (cx + 500) * 1001 + (cy + 500);
+  if (map.settings.carteOutline !== repere) map.set({ carteOutline: repere });
+}
+function solVert(anneau) {
+  const points = anneau.map((p) => { const [x, y] = toL93(...p); return [x - ORIGINE[0], y - ORIGINE[1]]; });
+  const f = (v) => v.toFixed(4);
+  const bornes = [0, 1].map((i) => points.map((p) => p[i])).map((v) => [Math.min(...v), Math.max(...v)]);
+  // Un côté de la limite par ligne : un point est dedans si sa demi-droite vers l'est en coupe un nombre impair.
+  const cotes = points.slice(1).map(([bx, by], i) => {
+    const [ax, ay] = points[i];
+    return ay === by ? '' : `d = d != ((${f(ay)} > q.y) != (${f(by)} > q.y) && q.x < ${f(ax)} + (q.y - ${f(ay)}) * ${((bx - ax) / (by - ay)).toFixed(6)});`;
+  });
+  return `${SOL_CLAIR.replace('fn surface', 'fn solAutour')}
+fn dansPropriete(q: vec2f) -> bool {
+  if (q.x < ${f(bornes[0][0])} || q.x > ${f(bornes[0][1])} || q.y < ${f(bornes[1][0])} || q.y > ${f(bornes[1][1])}) { return false; }
+  var d = false;
+  ${cotes.join('\n  ')}
+  return d;
+}
+fn preHasard(p: vec2f) -> f32 {
+  let a = fract(p * vec2f(0.1031, 0.1130) + vec2f(0.17, 0.71));
+  let b = a + dot(a, a.yx + 33.33);
+  return fract((b.x + b.y) * b.x);
+}
+fn preBruit(p: vec2f) -> f32 {
+  let i = floor(p);
+  let u = smoothstep(vec2f(0.0), vec2f(1.0), p - i);
+  return mix(mix(preHasard(i), preHasard(i + vec2f(1.0, 0.0)), u.x), mix(preHasard(i + vec2f(0.0, 1.0)), preHasard(i + 1.0), u.x), u.y);
+}
+fn surface(s: Surface) -> vec3f {
+  let repere = F.carte.x;
+  if (repere < 1.0) { return solAutour(s); }
+  let cx = floor((repere - 1.0) / 1001.0);
+  let approche = (vec2f(cx, repere - 1.0 - cx * 1001.0) - 500.0) * ${f(CASE)};
+  let camera = s.world.xy - s.position.xy - vec2f(${f(ORIGINE[0] % 1024)}, ${f(ORIGINE[1] % 1024)});
+  let q = camera + 1024.0 * round((approche - camera) / 1024.0) + s.position.xy;
+  if (!dansPropriete(q)) { return solAutour(s); }
+  let n = normalize(vec3f(s.normal.xy * 1.3, s.normal.z));
+  let lumiere = clamp(0.72 + (dot(n, vec3f(-0.5, 0.5, 0.7071)) - 0.7071) * 0.8, 0.04, 1.0) / 0.72;
+  // Herbe : grandes nappes, puis touffes qui s'effacent avec la distance pour ne pas scintiller.
+  let nappes = 0.6 * preBruit(q / 38.0) + 0.4 * preBruit(q / 11.0 + 40.0) - 0.5;
+  let pres = 1.0 - smoothstep(120.0, 500.0, s.depth);
+  let touffes = (0.6 * preBruit(q / 1.7) + 0.4 * preBruit(q / 0.6 + 9.0) - 0.5) * pres;
+  let h = clamp((s.world.z - 180.0) / 52.0, 0.0, 1.0);
+  let teinte = mix(vec3f(0.50, 0.60, 0.43), vec3f(0.565, 0.625, 0.475), clamp(h + nappes * 0.7, 0.0, 1.0));
+  let relief = 1.0 + (lumiere - 1.0) * 0.5;
+  return clamp(teinte * relief * (1.0 + 0.10 * nappes + 0.14 * touffes), vec3f(0.0), vec3f(1.0));
+}`;
+}
+
+// Couleur des chemins et des routes de l'IGN, la même à la demande de seb (chemins.geojson garde celles du plan).
+const COULEUR_CHEMINS = '#5a5f63';
+const COULEUR_EAU = '#4f93b8'; // cours d'eau de l'IGN, canal et bief
+
+// Arbres de la vue 3D : verts naturels par espèce, un peu nuancés par la photo, feuillage tacheté et bords irréguliers.
+// Un arbre surligné (outil ?arbres) garde sa couleur.
+const ARBRES = `
+fn feuH(p: vec3f) -> f32 {
+  let a = fract(p * vec3f(0.1031, 0.1130, 0.0973));
+  let b = a + dot(a, a.yzx + 33.33);
+  return fract((b.x + b.y) * b.z);
+}
+fn feuB(p: vec3f) -> f32 {
+  let i = floor(p);
+  let u = smoothstep(vec3f(0.0), vec3f(1.0), p - i);
+  let bas = mix(mix(feuH(i), feuH(i + vec3f(1.0, 0.0, 0.0)), u.x), mix(feuH(i + vec3f(0.0, 1.0, 0.0)), feuH(i + vec3f(1.0, 1.0, 0.0)), u.x), u.y);
+  let haut = mix(mix(feuH(i + vec3f(0.0, 0.0, 1.0)), feuH(i + vec3f(1.0, 0.0, 1.0)), u.x), mix(feuH(i + vec3f(0.0, 1.0, 1.0)), feuH(i + 1.0), u.x), u.y);
+  return mix(bas, haut, u.z);
+}
+fn surface(s: Surface) -> vec3f {
+  if (s.kind == 4u || s.color.r > 1.6 * s.color.g) { return s.color; }
+  let n = normalize(s.normal);
+  let pres = 1.0 - smoothstep(120.0, 600.0, s.depth);
+  let touffes = feuB(s.world * 0.8);
+  let feuilles = feuB(s.world * 2.6 + 17.0);
+  // Contour : le feuillage se troue là où l'arbre tourne le dos à la vue.
+  let bord = abs(dot(n, normalize(s.position)));
+  if (s.depth < 700.0 && bord < 0.42 * (0.55 * touffes + 0.45 * feuilles)) { discard; }
+  let jour = 0.5 + 0.5 * dot(n, normalize(vec3f(-0.45, -0.55, 0.7)));
+  let l = max(dot(s.color, vec3f(0.299, 0.587, 0.114)), 0.02);
+  let sorte = fract(f32(s.id) * 0.618);
+  var teinte = mix(vec3f(0.30, 0.40, 0.21), vec3f(0.41, 0.47, 0.25), sorte);
+  if (s.kind == 6u) { teinte = vec3f(0.20, 0.32, 0.23); }
+  if (s.kind == 7u) { teinte = vec3f(0.40, 0.47, 0.28); }
+  teinte = mix(teinte, s.color / l * 0.38, 0.3);
+  let lumiere = mix(0.42, 1.35, jour * 0.65 + (0.5 + 0.5 * n.z) * 0.35);
+  let fin = select(0.5, feuB(s.world * 7.0 + 5.0), s.depth < 220.0);
+  let feuillage = 1.0 + (0.4 * touffes + 0.35 * feuilles + 0.25 * fin - 0.5) * mix(0.35, 1.05, pres);
+  let c = teinte * lumiere * feuillage * mix(vec3f(0.84, 0.95, 1.08), vec3f(1.07, 1.03, 0.88), jour);
+  return clamp(c, vec3f(0.0), vec3f(1.0));
+}`;
+
+// Routes de l'IGN : la couleur des chemins, marquages clairs gardés.
+const ROUTES = `
+fn surface(s: Surface) -> vec3f {
+  let marque = smoothstep(0.55, 0.7, min(s.color.r, min(s.color.g, s.color.b)));
+  return mix(vec3f(${[1, 3, 5].map((i) => (parseInt(COULEUR_CHEMINS.slice(i, i + 2), 16) / 255).toFixed(3)).join(', ')}), s.color, marque);
+}`;
+
+// Toute l'image : ombres de contact (creux entre un pixel et ses voisins opposés), couleurs et contraste doux.
+const FINITION = `
+const VOISINS = array<vec2f, 7>(vec2f(1.0, 0.0), vec2f(0.62, 0.78), vec2f(-0.22, 0.97), vec2f(-0.9, 0.43), vec2f(0.42, -0.2), vec2f(0.1, 0.45), vec2f(-0.3, -0.35));
+fn post(p: Pixel) -> vec3f {
+  if (p.depth == 0.0) { return p.color; }
+  let l = dot(p.color, vec3f(0.299, 0.587, 0.114));
+  var c = max(vec3f(l) + (p.color - l) * 1.3, vec3f(0.0));
+  if (p.kind == 6u) { // toits de l'IGN, sombres et bleuis par l'ombre sur la photo
+    c.b = min(c.b, 0.53 * (c.r + c.g));
+    c = pow(c, vec3f(0.75)) * 1.04;
+  }
+  if (p.depth < 2500.0) {
+    let metre = p.pixel.y / max(p.uv.y, 0.001) * 1.072 / p.depth; // pixels par mètre, pour un champ de 50°
+    // Les voisins tournent d'un pixel à l'autre : le bord de l'ombre se fond au lieu de se dédoubler.
+    let grain = fract(52.9829 * fract(dot(p.pixel, vec2f(0.06711, 0.00584))));
+    let tour = vec2f(cos(grain * 0.7), sin(grain * 0.7));
+    var creux = 0.0;
+    for (var e = 0; e < 2; e++) {
+      let rayon = select(6.0, 1.8, e == 0);
+      let px = clamp(rayon * metre, 1.5, 48.0);
+      let portee = max(px / metre, 0.4);
+      var o = 0.0;
+      for (var i = 0; i < 7; i++) {
+        let v = VOISINS[i];
+        let d = vec2f(v.x * tour.x - v.y * tour.y, v.x * tour.y + v.y * tour.x) * px * (0.85 + 0.15 * grain);
+        let da = sceneDepth(p.pixel + d);
+        let db = sceneDepth(p.pixel - d);
+        if (da == 0.0 || db == 0.0) { continue; }
+        let a = p.depth - da;
+        let b = p.depth - db;
+        let loin = 1.0 - smoothstep(1.5 * portee, 5.0 * portee, max(a, b));
+        o += clamp((clamp(a, -portee, portee) + clamp(b, -portee, portee)) / (1.3 * portee), 0.0, 1.0) * loin;
+      }
+      creux += o / 7.0;
+    }
+    creux *= 1.0 - smoothstep(900.0, 2500.0, p.depth);
+    c *= mix(vec3f(1.0), vec3f(0.32, 0.38, 0.42), clamp(creux * 0.8, 0.0, 0.75));
+  }
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.3);
+  return min(c * vec3f(1.02, 1.0, 0.97), vec3f(1.0));
+}`;
+
+
+const VUES = {
+  LiDAR: {
+    pitch: -89,
+    fond: '#c8c8c8', // couleur des barres du téléphone, accordée à la vue
+    ombrage: OMBRAGE,
+    finesse: 2,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...PRESETS.lod1,
+      adaptive: true, // moins de pixels pendant le mouvement, pleine définition à l'arrêt
+      vegetation: 'hidden',
+      buildingColors: 'custom', // les bâtiments restent en volume sur le relief gris, à la demande de seb
+      buildingRoofColor: '#7c8799',
+      buildingWallColor: '#ead9b0',
+      roads: 'hidden',
+      water: 'hidden',
+      colorMode: 'shaded',
+      quality: 'ultra',
+      budgetMB: 384,
+      edl: false,
+      exposure: 1,
+      distanceFog: false,
+      fog: 0,
+      skyColor: '#dde1e3',
+      fogColor: '#e9ebec',
+    },
+  },
+  '3D': {
+    pitch: -35,
+    fond: '#b9d0df',
+    ombrage: SOL_CLAIR,
+    finesse: 2,
+    // Sur ordinateur, relief plus fin (quality ultra) ; un téléphone garde le réglage automatique, plus léger.
+    // waterIntermittent masque le bassin de l'IGN, aux bords déformés par le relief : la piscine de DECOR le remplace.
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...PRESETS.lod1,
+      adaptive: true, // moins de pixels pendant le mouvement, pleine définition à l'arrêt
+      orthoVivid: 0.5,
+      edl: false, // pas de contours noirs : FINITION ombre les creux
+      skyColor: '#b9d0df',
+      fogColor: '#dfe7e8',
+      viewDistance: 6000,
+      roadColor: COULEUR_CHEMINS,
+      roadPhoto: 0,
+      roadWear: 0,
+      waterColors: 'custom',
+      waterColor: COULEUR_EAU,
+      waterIntermittent: false,
+      ...(ORDINATEUR && { quality: 'ultra' }),
+    },
+  },
+};
+
+const ERREURS_CARTE = {
+  unsupported: 'Cette carte demande un iPhone avec iOS 26 ou plus récent.',
+  invalid_key: "La clé d'accès Douar est refusée.",
+  forbidden: "La clé d'accès Douar n'est pas autorisée pour cette adresse.",
+  payment_required: 'Le quota mensuel de la carte est épuisé.',
+  other: "La carte n'a pas pu être chargée. Vérifiez le réseau, puis rouvrez l'application.",
+};
+// Codes de GeolocationPositionError.
+const ERREURS_GPS = {
+  1: 'Position refusée. Autorisez-la dans Réglages > Confidentialité et sécurité > Service de localisation.',
+  2: 'Position introuvable pour le moment.',
+  3: 'Le GPS met du temps à répondre. Placez-vous à découvert.',
+};
+
+const $ = (id) => document.getElementById(id);
+const dire = (texte) => {
+  $('etat').textContent = texte;
+  $('etat').hidden = !texte;
+  clearTimeout(dire.fin);
+  dire.fin = setTimeout(() => { $('etat').hidden = true; }, 6000);
+};
+const bloquer = (code) => {
+  document.body.classList.remove('ouverture');
+  $('message').textContent = ERREURS_CARTE[code] ?? ERREURS_CARTE.other;
+  $('message').hidden = false;
+};
+
+const ERREUR_ULTRA = QUALITY_SSE.ultra;
+const reglerFinesse = (finesse) => {
+  QUALITY_SSE.ultra = ERREUR_ULTRA / finesse;
+};
+
+const DESCENTE = !ELAGAGE && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let enDescente = DESCENTE;
+if (DESCENTE) {
+  $('carte').style.opacity = 0;
+  document.body.classList.add('ouverture');
+}
+let vue = VUES['3D'];
+let map;
+let suivi = null; // identifiant de watchPosition
+let centrer = false; // la carte suit la position
+let derniere = null; // dernière position reçue
+let veille = null; // garde l'écran allumé
+
+const point = (coords) => ({
+  type: 'Feature',
+  properties: { precision: coords.accuracy },
+  geometry: { type: 'Point', coordinates: [coords.longitude, coords.latitude] },
+});
+
+const montrerCentrage = () => $('position').setAttribute('aria-pressed', String(centrer));
+
+function allerA(coords, premiere) {
+  const { heading } = map.camera.state;
+  map.flyTo({
+    center: [coords.longitude, coords.latitude],
+    distance: premiere ? DISTANCE_POSITION : distanceSol(),
+    bearing: (heading * 180) / Math.PI,
+    pitch: premiere ? vue.pitch : (map.camera.state.pitch * 180) / Math.PI,
+    duration: premiere ? 1500 : 600,
+  });
+}
+
+function distanceSol() {
+  const sol = map.center?.pos;
+  if (!sol) return DISTANCE_POSITION;
+  return Math.hypot(...map.camera.state.pos.map((v, i) => v - sol[i]));
+}
+
+function recevoir({ coords }) {
+  const premiere = !derniere;
+  derniere = coords;
+  if (premiere) {
+    map.addSource('moi', { type: 'geojson', data: point(coords) });
+    map.addLayer({
+      id: 'precision', type: 'circle', source: 'moi', interactive: false,
+      paint: {
+        'circle-pitch-alignment': 'map', 'circle-radius-unit': 'meters',
+        'circle-radius': ['get', 'precision'], 'circle-color': '#0a6cff', 'circle-opacity': 0.22,
+      },
+    });
+    map.addLayer({
+      id: 'moi', type: 'circle', source: 'moi', interactive: false,
+      paint: { 'circle-radius': 8, 'circle-color': '#0a6cff', 'circle-stroke-width': 3, 'circle-stroke-color': '#fff' },
+    });
+  } else {
+    map.getSource('moi').setData(point(coords));
+  }
+  dire(`Précision : ${Math.max(1, Math.round(coords.accuracy))} m`);
+  if (centrer) allerA(coords, premiere);
+}
+
+async function garderEcranAllume() {
+  if (document.visibilityState !== 'visible' || suivi === null) return;
+  veille = await navigator.wakeLock?.request('screen').catch(() => null);
+}
+
+function demarrerSuivi() {
+  if (!navigator.geolocation) return dire(ERREURS_GPS[2]);
+  dire('Recherche de votre position…');
+  suivi = navigator.geolocation.watchPosition(
+    recevoir,
+    (e) => {
+      dire(ERREURS_GPS[e.code]);
+      if (e.code === e.PERMISSION_DENIED) {
+        navigator.geolocation.clearWatch(suivi);
+        suivi = null;
+        centrer = false;
+        montrerCentrage();
+      }
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+  );
+  garderEcranAllume();
+}
+
+// Cadastre : les parcelles autour du point regardé, demandées à la Géoplateforme de l'IGN.
+const WFS = 'https://data.geopf.fr/wfs/ows';
+const COULEUR_CADASTRE = '#c2410c';
+const DISTANCE_MAX_CADASTRE = 2500; // mètres ; au-delà, les parcelles sont trop petites à l'écran
+const COUCHES_CADASTRE = ['parcelles-fond', 'parcelles'];
+let cadastre = false;
+let emprise = null; // zone déjà chargée, en Lambert 93 : [xmin, ymin, xmax, ymax]
+let demande = null; // AbortController de la requête en cours
+let choisie = null; // identifiant de la parcelle touchée
+let touche = false; // une parcelle ou un chemin est décrit dans la fiche
+let etiquettes = [];
+let attente = 0;
+
+// Un message, ou la description d'un objet : { titre, detail }.
+const ficher = (contenu) => {
+  const { titre = '', detail = '' } = typeof contenu === 'string' ? { detail: contenu } : contenu;
+  const [h2, p] = $('fiche').querySelectorAll('h2, p');
+  h2.textContent = titre;
+  p.textContent = detail;
+  h2.hidden = !titre;
+  p.hidden = !detail;
+  $('fiche').hidden = !titre && !detail;
+};
+
+function choisir(parcelle) {
+  if (choisie) map.removeFeatureState({ source: 'cadastre', id: choisie });
+  choisie = parcelle?.id ?? null;
+  touche = !!parcelle;
+  if (!parcelle) return ficher('');
+  map.setFeatureState({ source: 'cadastre', id: choisie }, { choisie: true });
+  const { section, numero, nom_com, contenance } = parcelle.properties;
+  const surface = contenance && `${Number(contenance).toLocaleString('fr-FR')} m²`;
+  ficher({ titre: `Parcelle ${section.replace(/^0/, '')} ${Number(numero)}`, detail: [nom_com, surface].filter(Boolean).join(', ') });
+}
+
+async function chargerParcelles() {
+  const sol = map.center?.pos;
+  if (!cadastre || !sol) return;
+  const distance = distanceSol();
+  if (distance > DISTANCE_MAX_CADASTRE) {
+    if (!touche) ficher('Zoomez pour voir les parcelles.');
+    return;
+  }
+  const [x, y] = sol;
+  const rayon = Math.min(Math.max(distance * 0.8, 250), 1000);
+  if (emprise && x - rayon >= emprise[0] && y - rayon >= emprise[1] && x + rayon <= emprise[2] && y + rayon <= emprise[3]) {
+    if (!touche && !demande) ficher('');
+    return;
+  }
+  const large = rayon * 1.6;
+  const zone = [x - large, y - large, x + large, y + large];
+  const coins = [[0, 1], [0, 3], [2, 1], [2, 3]].map(([i, j]) => toWgs84(zone[i], zone[j]));
+  const lons = coins.map((c) => c[0]);
+  const lats = coins.map((c) => c[1]);
+  const bbox = [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
+
+  demande?.abort();
+  const courante = (demande = new AbortController());
+  emprise = zone;
+  if (!touche) ficher('Chargement des parcelles…');
+  try {
+    const params = new URLSearchParams({
+      SERVICE: 'WFS', VERSION: '2.0.0', REQUEST: 'GetFeature',
+      TYPENAMES: 'CADASTRALPARCELS.PARCELLAIRE_EXPRESS:parcelle',
+      OUTPUTFORMAT: 'application/json', SRSNAME: 'EPSG:4326', COUNT: '5000',
+      BBOX: `${bbox.map((v) => v.toFixed(6)).join(',')},EPSG:4326`,
+    });
+    const reponse = await fetch(`${WFS}?${params}`, { signal: courante.signal });
+    if (!reponse.ok) throw new Error(`Cadastre : ${reponse.status}`);
+    const parcelles = await reponse.json();
+    if (courante.signal.aborted) return;
+    await montrerParcelles(parcelles);
+    if (demande !== courante) return;
+    demande = null;
+    if (!touche) ficher(parcelles.features.length ? '' : 'Aucune parcelle ici.');
+  } catch (e) {
+    if (courante.signal.aborted) return;
+    console.error(e);
+    demande = null;
+    emprise = null; // le prochain déplacement réessaie
+    if (cadastre) ficher("Le cadastre ne répond pas. Déplacez la carte pour réessayer.");
+  }
+}
+
+async function montrerParcelles(parcelles) {
+  etiquettes = zonageLabels(parcelles, { codeProperty: 'numero', minRoom: 4 })
+    .map((e) => ({ ...e, text: String(Number(e.text)) }));
+  const source = map.getSource('cadastre');
+  if (source) {
+    await source.setData(parcelles);
+  } else {
+    // Les chemins et ma position restent au-dessus.
+    const dessous = ['propriete-bord', 'batiments-fond', 'chemins-fond', 'precision'].find((id) => map.getLayer(id));
+    map.addSource('cadastre', { type: 'geojson', data: parcelles, promoteId: 'idu' });
+    map.addLayer({
+      id: 'parcelles-fond', type: 'fill', source: 'cadastre', drape: 'ground',
+      paint: {
+        'fill-color': COULEUR_CADASTRE,
+        'fill-opacity': ['case', ['boolean', ['feature-state', 'choisie'], false], 0.35, 0.02],
+      },
+    }, dessous);
+    map.addLayer({
+      id: 'parcelles', type: 'line', source: 'cadastre', drape: 'ground', interactive: false,
+      paint: { 'line-color': COULEUR_CADASTRE, 'line-width': 2 },
+    }, dessous);
+  }
+  afficherCadastre();
+}
+
+function afficherCadastre() {
+  if (map.getSource('cadastre')) {
+    for (const id of COUCHES_CADASTRE) map.setLayoutProperty(id, 'visibility', cadastre ? 'visible' : 'none');
+  }
+  map.setPageLabels(cadastre ? etiquettes : null, { color: '#7c2d12', haloColor: '#ffffff', bold: true });
+}
+
+$('cadastre').addEventListener('click', () => {
+  cadastre = !cadastre;
+  $('cadastre').setAttribute('aria-pressed', String(cadastre));
+  if (!cadastre) {
+    if (demande) emprise = null;
+    demande?.abort();
+    demande = null;
+    choisir(null);
+  }
+  afficherCadastre();
+  chargerParcelles();
+});
+
+// Chemins relevés par seb, calés sur le cadastre : lignes, et points pour les pastilles numérotées.
+const DISTANCE_MAX_PASTILLES = 1500; // mètres
+const DISTANCE_MAX_PICS = 30000;
+const ICONES = {
+  source: '<svg viewBox="0 0 24 24"><path d="M12 2.500c4.200 5.200 6.800 8.700 6.800 12.200a6.800 6.800 0 0 1-13.600 0c0-3.500 2.600-7 6.800-12.200Z"/></svg>',
+  texte: '', // un nom seul, écrit sur le tracé
+};
+let chemins = true;
+let batiments = false; // éteints à l'ouverture, comme sur les captures de seb
+let pics = false; // noms et altitudes des pics rocheux
+let emprises = []; // polygones des bâtiments
+const pastilles = [];
+const doigt = { sx: -1, sy: -1 }; // dernier toucher, en pixels de la carte
+const modeles = []; // bâtiments personnalisés et rochers posés sur la carte, avec leur règle d'affichage
+
+// Limite de propriété : un néon fuchsia posé au sol, sous les arbres, toujours allumé dans les deux vues.
+// Du halo le plus large au cœur du tube : [couche, couleur, largeur en pixels, opacité].
+const NEON = [
+  ['propriete-bord', '#ff1fc4', 16, 0.1],
+  ['propriete-halo', '#ff1fc4', 8, 0.24],
+  ['propriete-tube', '#ff2fca', 3.5, 1],
+  ['propriete', '#ffe3f8', 1.2, 1],
+];
+async function chargerLimite() {
+  if (!limite) throw new Error('Limite de propriété absente');
+  const dessous = ['batiments-fond', 'chemins-fond', 'precision'].find((id) => map.getLayer(id));
+  map.addSource('propriete', { type: 'geojson', data: limite });
+  for (const [id, couleur, largeur, opacite] of NEON) {
+    map.addLayer({
+      id, type: 'line', source: 'propriete', drape: 'ground', interactive: false,
+      paint: { 'line-color': couleur, 'line-width': largeur, 'line-opacity': opacite },
+    }, dessous);
+  }
+}
+
+const SUPPRIMES = ['BATIMENT0000000280446045', 'BATIMENT0000000023504533']; // B3 et B7 : bâtiments de l'IGN retirés à la demande de seb
+// Éléments du décor en 3D, sans étiquette : les gros rochers de schiste (près du grand hangar, parcelle AK 68, parcelle AO 8, Roch Glazik au-dessus du moulin à rodet), et la piscine.
+const DECOR = [{
+  id: 'rocher', modele: 'rocher.glb?v=3', position: [177533.1, 6830380.8, 205], cap: 180,
+  arbres: ['355/1660/198', '355/1660/177', '355/1660/204', '355/1660/193'],
+}, {
+  id: 'rocher-ak68', modele: 'rocher-ak68.glb?v=3', position: [177383, 6830389.5, 212], cap: 180,
+  arbres: ['354/1660/259', '354/1660/244', '354/1660/271'],
+}, {
+  id: 'rocher-ao8', modele: 'rocher-ao8.glb?v=3', position: [177604.8, 6830178, 230], cap: 180,
+  arbres: ['355/1660/553', '355/1660/572', '355/1660/542', '355/1660/526', '355/1660/573'],
+}, {
+  id: 'roch-glazik', modele: 'roch-glazik.glb?v=2', position: [177472, 6830159, 225], cap: 180,
+  arbres: ['354/1660/610', '354/1660/597', '354/1660/628', '354/1660/620', '354/1660/622', '354/1660/629'],
+}, {
+  id: 'piscine', modele: 'piscine.glb?v=1', position: [177451.55, 6830401.36, 183.3], cap: 5.3, arbres: [],
+}];
+// Lieux-dits : leur nom reste affiché dans les deux vues.
+const LIEUX = [{
+  type: 'Feature',
+  properties: { icone: 'texte', cote: 'centre', etiquette: 'Roch Glazik', nom: 'Roch Glazik, le rocher au loup', couleur: '#38423d', repere: 12 },
+  geometry: { type: 'Point', coordinates: [-4.063868270480509, 48.361273002022806] },
+}];
+const COUCHES_CHEMINS = ['chemins-fond', 'eau-loin', 'eau', 'chemins-prise', 'chemins-bord', 'chemins-loin', 'chemins'];
+
+// Courbe qui passe par tous les points d'un tracé (Catmull-Rom) : plus d'angles dans les chemins et l'eau.
+function arrondir(points) {
+  const courbe = [points[0]];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, b, c, d] = [points[i - 1] ?? points[i], points[i], points[i + 1], points[i + 2] ?? points[i + 1]];
+    for (const t of [0.2, 0.4, 0.6, 0.8]) {
+      courbe.push([0, 1].map((k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3)));
+    }
+    courbe.push(c);
+  }
+  return courbe;
+}
+
+async function chargerChemins() {
+  const reponse = await fetch('chemins.geojson');
+  if (!reponse.ok) throw new Error(`Chemins : ${reponse.status}`);
+  const { features } = await reponse.json();
+  const lignes = features.filter((f) => f.geometry.type !== 'Point').map((f) => (f.geometry.type === 'LineString'
+    ? { ...f, geometry: { ...f.geometry, coordinates: arrondir(f.geometry.coordinates) } }
+    : f));
+  const dessous = map.getLayer('precision') ? 'precision' : undefined;
+  map.addSource('chemins', { type: 'geojson', data: { type: 'FeatureCollection', features: lignes } });
+  map.addLayer({
+    id: 'chemins-fond', type: 'fill', source: 'chemins', drape: 'ground', // les plans d'eau
+    paint: { 'fill-color': COULEUR_EAU, 'fill-opacity': 0.95 },
+  }, dessous);
+  const eau = ['!', ['has', 'metres']];
+  const chemin = ['has', 'metres'];
+  const tracer = (id, filter, paint, interactive = false) => map.addLayer({
+    id, type: 'line', source: 'chemins', drape: 'ground', interactive, filter, paint,
+  }, dessous);
+  // Largeurs au sol, en mètres. Un trait fin de la même couleur, en pixels, garde le tracé visible de loin.
+  const largeur = ['*', ['coalesce', ['get', 'largeur'], 4], 0.4];
+  const auSol = (couleur, metres, opacite = 1) => ({ 'line-color': couleur, 'line-width': metres, 'line-width-unit': 'meters', 'line-opacity': opacite });
+  tracer('eau-loin', eau, { 'line-color': COULEUR_EAU, 'line-width': 2 });
+  tracer('eau', eau, auSol(COULEUR_EAU, largeur), true);
+  // Bande presque invisible, plus large que le chemin : de loin, il reste facile à toucher.
+  tracer('chemins-prise', chemin, { 'line-color': COULEUR_CHEMINS, 'line-width': 16, 'line-opacity': 0.01 }, true);
+  tracer('chemins-bord', chemin, auSol('#efe9da', ['+', ['get', 'metres'], 0.7], 0.6));
+  tracer('chemins-loin', chemin, { 'line-color': COULEUR_CHEMINS, 'line-width': 1.6 });
+  tracer('chemins', chemin, auSol(COULEUR_CHEMINS, ['get', 'metres']), true);
+  ajouterPastilles(features, () => chemins);
+  afficherChemins();
+}
+
+// Bâtiments : emprises de la BD TOPO, ou du plan de seb quand l'IGN ne les a pas.
+async function chargerBatiments() {
+  const reponse = await fetch('batiments.geojson');
+  if (!reponse.ok) throw new Error(`Bâtiments : ${reponse.status}`);
+  const { features } = await reponse.json();
+  emprises = features.filter((f) => f.geometry.type === 'Polygon');
+  const dessous = ['chemins-fond', 'precision'].find((id) => map.getLayer(id));
+  map.addSource('batiments', { type: 'geojson', data: { type: 'FeatureCollection', features: emprises } });
+  map.addLayer({
+    id: 'batiments-fond', type: 'fill', source: 'batiments', drape: 'ground',
+    paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.35 },
+  }, dessous);
+  map.addLayer({
+    id: 'batiments', type: 'line', source: 'batiments', drape: 'ground', interactive: false,
+    paint: { 'line-color': '#ffffff', 'line-width': 1.5 },
+  }, dessous);
+  ajouterPastilles(features, () => batiments);
+  afficherBatiments();
+  for (const id of SUPPRIMES) map.setFeatureState('buildings', id, { hidden: true });
+  ajouterPastilles(LIEUX, () => !pics); // avec les pics, le même nom porte son altitude
+  const objets = [...emprises.map((f) => f.properties), ...DECOR];
+  await Promise.all(objets.filter((o) => o.modele).map(poserModele));
+}
+
+// Bâtiment personnalisé : son modèle 3D remplace le volume de l'IGN et les arbres qui le traversent.
+async function poserModele(objet3D) {
+  const { id, ign, arbres = [], modele, position, cap } = objet3D;
+  const visible = () => vue === VUES['3D'] || !DECOR.includes(objet3D); // les rochers cacheraient le relief LiDAR
+  const objet = await map.addModel(`batiment-${id}`, {
+    url: modele, position, bearing: cap, visible: visible(),
+  });
+  modeles.push({ objet, visible });
+  objet.setVisible(visible()); // la vue a pu changer pendant le chargement
+  if (ign) map.setFeatureState('buildings', ign, { hidden: true });
+  for (const arbre of arbres) map.setFeatureState('vegetation', arbre, { hidden: true });
+}
+
+function ajouterPastilles(features, visible) {
+  for (const { properties, geometry } of features) {
+    // Le numéro d'un chemin (`n`) ne s'affiche qu'au toucher, avec son nom.
+    if (geometry.type !== 'Point' || properties.n) continue;
+    const { icone, couleur, nom, hauteur, etiquette, repere, altitude } = properties;
+    const element = document.createElement('span');
+    element.className = altitude ? 'pic' : icone ? 'lieu' : 'batiment';
+    if (icone) {
+      element.style.setProperty('--couleur', couleur);
+      element.innerHTML = ICONES[icone];
+      if (nom === 'Canal') element.classList.add('eau');
+    }
+    if (altitude) {
+      element.innerHTML = '<b></b><small></small><svg viewBox="0 0 12 10"><path d="M6 1.200 11 9H1Z"/></svg>';
+      element.children[0].textContent = nom ?? 'Rocher';
+      element.children[1].textContent = `${altitude} m`;
+    } else {
+      element.append(etiquette ?? nom);
+    }
+    element.hidden = true;
+    $('pastilles').append(element);
+    pastilles.push({ element, properties, visible, sol: toL93(...geometry.coordinates), hauteur: repere ?? hauteur ?? 0, ecran: null });
+  }
+}
+
+// Un pic lointain peut être derrière une hauteur : on suit le relief entre lui et la caméra, quelques fois par seconde.
+function picVisible(p, z) {
+  const t = performance.now();
+  if (p.vu !== undefined && t - p.vuA < 300) return p.vu;
+  p.vuA = t;
+  const { pos } = map.camera.state;
+  const [x, y] = p.sol;
+  p.vu = true;
+  for (let i = 1; i < 40 && p.vu; i++) {
+    const part = i / 41;
+    const sol = map.groundHeight(pos[0] + (x - pos[0]) * part, pos[1] + (y - pos[1]) * part);
+    if (sol !== undefined && sol !== null && sol > pos[2] + (z - pos[2]) * part + 4) p.vu = false;
+  }
+  return p.vu;
+}
+
+// Les noms suivent la carte. Quand deux se touchent, le plus proche de la vue reste et l'autre s'efface.
+function placerPastilles() {
+  const proche = !enDescente && distanceSol() < DISTANCE_MAX_PASTILLES;
+  const { pos } = map.camera.state;
+  const placees = [];
+  for (const p of pastilles) {
+    const [x, y] = p.sol;
+    const { altitude, sommet } = p.properties;
+    let pied = null;
+    if (altitude) {
+      const z = (vue === VUES['3D'] && sommet) || altitude; // les rochers en 3D dépassent du relief
+      if (p.visible() && !enDescente && distanceSol() < DISTANCE_MAX_PICS && picVisible(p, z)) pied = map.project([x, y, z]);
+    } else {
+      p.z = map.groundHeight(x, y) ?? p.z;
+      if (proche && p.visible() && p.z !== undefined) pied = map.project([x, y, p.z + p.hauteur]);
+    }
+    p.element.hidden = !pied;
+    p.ecran = null;
+    if (!pied) continue;
+    p.taille ??= [p.element.offsetWidth, p.element.offsetHeight];
+    const [l, h] = p.taille;
+    // Le nom d'un bâtiment est au-dessus de son repère, une source est centrée sur sa goutte.
+    const decalage = altitude ? [-l / 2, -h] : !p.properties.icone ? [-l / 2, -h - 6] : p.properties.icone === 'source' ? [-13, -h / 2] : [-l / 2, -h / 2];
+    const coin = [Math.round(pied[0] + decalage[0]), Math.round(pied[1] + decalage[1])];
+    p.element.style.transform = `translate(${coin[0]}px, ${coin[1]}px)`;
+    placees.push({ p, pied, coin, l, h, d: Math.hypot(x - pos[0], y - pos[1]) });
+  }
+  placees.sort((a, b) => a.d - b.d);
+  const gardees = [];
+  for (const e of placees) {
+    const libre = gardees.every((g) => e.coin[0] > g.coin[0] + g.l + 4 || g.coin[0] > e.coin[0] + e.l + 4
+      || e.coin[1] > g.coin[1] + g.h + 4 || g.coin[1] > e.coin[1] + e.h + 4);
+    e.p.element.classList.toggle('efface', !libre);
+    if (!libre) continue;
+    gardees.push(e);
+    e.p.ecran = [e.coin[0] + e.l / 2, e.coin[1] + e.h / 2];
+  }
+}
+
+function afficherChemins() {
+  for (const id of COUCHES_CHEMINS) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', chemins ? 'visible' : 'none');
+  }
+  placerPastilles();
+}
+
+function afficherBatiments() {
+  for (const id of ['batiments-fond', 'batiments']) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', batiments ? 'visible' : 'none');
+  }
+  placerPastilles();
+}
+
+// Le modèle dessiné sous un pixel : à moins de 8 m, à l'écran, de l'axe du bâtiment.
+function modeleTouche(sx, sy) {
+  if (!batiments) return null;
+  return emprises.map((f) => f.properties).find(({ modele, position, repere }) => {
+    if (!modele) return false;
+    const [x, y, z] = position;
+    const pied = map.project([x, y, z]);
+    const haut = map.project([x, y, z + repere]);
+    if (!pied || !haut) return false;
+    const rayon = (8 / distanceSol()) * (map.canvas.clientHeight / 2 / Math.tan((25 * Math.PI) / 180)); // champ de 50°
+    const [dx, dy] = [haut[0] - pied[0], haut[1] - pied[1]];
+    const t = Math.min(1, Math.max(0, ((sx - pied[0]) * dx + (sy - pied[1]) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(sx - pied[0] - t * dx, sy - pied[1] - t * dy) < rayon;
+  }) ?? null;
+}
+
+// Ce qui est sous le doigt : la pastille la plus proche, puis un bâtiment, puis un chemin ou l'eau.
+// Sur un modèle 3D, la carte ne rend aucun `hit` : on se sert alors de la position du doigt.
+function objetTouche(hit) {
+  const { sx, sy } = hit ?? doigt;
+  const [pastille] = pastilles
+    .filter((p) => p.ecran)
+    .map((p) => ({ p, d: Math.hypot(Math.max(0, Math.abs(p.ecran[0] - sx) - p.taille[0] / 2), Math.max(0, Math.abs(p.ecran[1] - sy) - p.taille[1] / 2)) }))
+    .filter(({ d }) => d < 6)
+    .sort((a, b) => a.d - b.d);
+  if (pastille) return pastille.p.properties;
+  if (!hit) return modeleTouche(sx, sy);
+  const entite = (...couches) => hit.geojsonFeatures.find((f) => couches.includes(f.layer))?.properties;
+  const enVolume = hit.feature?.layer === 'buildings' && emprises.find((f) => f.properties.ign === hit.feature.id);
+  return (batiments && (enVolume?.properties ?? entite('batiments-fond')))
+    || (chemins && entite(...COUCHES_CHEMINS))
+    || null;
+}
+
+function decrire({ n, nom, surface, hauteur, altitude, note }) {
+  if (altitude) return { titre: nom ?? 'Rocher', detail: `Altitude : ${altitude} m${note ? `, ${note}` : ''}` };
+  if (n) return { titre: `Chemin ${n}`, detail: nom.startsWith('Chemin ajouté') ? '' : nom };
+  const details = [
+    surface && `${surface} m² au sol`,
+    hauteur && `${hauteur.toLocaleString('fr-FR')} m de haut`,
+  ];
+  return { titre: nom, detail: details.filter(Boolean).join(', ') };
+}
+
+function toucher(hit) {
+  const objet = objetTouche(hit);
+  choisir(!objet && cadastre ? hit?.geojsonFeatures.find((f) => f.layer === 'parcelles-fond') : null);
+  if (!objet) return;
+  touche = true;
+  ficher(decrire(objet));
+}
+
+// Arbres retirés par seb : ceux publiés dans arbres.json, puis ceux supprimés dans ce navigateur.
+const CLE_ARBRES = 'arbres-supprimes';
+const selection = new Map(); // identifiant de l'arbre : [x, y] de son pied, en Lambert 93
+let lots = []; // suppressions de ce navigateur, une liste de [identifiant, x, y] par clic sur Supprimer
+try {
+  lots = JSON.parse(localStorage.getItem(CLE_ARBRES)) ?? [];
+} catch (e) {
+  console.error(e);
+}
+
+const cacherArbre = (id, hidden) => map.setFeatureState('vegetation', id, { hidden });
+const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+
+async function chargerArbres() {
+  for (const [id] of lots.flat()) cacherArbre(id, true);
+  const reponse = await fetch('arbres.json');
+  if (!reponse.ok) throw new Error(`Arbres : ${reponse.status}`);
+  for (const [id] of await reponse.json()) cacherArbre(id, true);
+}
+
+function montrerElagage(texte) {
+  const retires = lots.flat().length;
+  ficher(texte ?? (selection.size
+    ? `${pluriel(selection.size, 'arbre')} à supprimer. Recliquez sur un arbre pour le garder.`
+    : `Cliquez sur les arbres à retirer.${retires ? ` Déjà ${pluriel(retires, 'supprimé')}.` : ''}`));
+  $('supprimer').disabled = !selection.size;
+  $('supprimer').textContent = selection.size ? `Supprimer (${selection.size})` : 'Supprimer';
+  $('retablir').disabled = $('copier').disabled = !lots.length;
+}
+
+function choisirArbre(hit) {
+  const arbre = hit?.features?.find((f) => f.layer === 'vegetation');
+  if (!arbre) return;
+  const garde = selection.delete(arbre.id);
+  if (!garde) selection.set(arbre.id, arbre.properties.position.slice(0, 2).map((v) => Math.round(v * 10) / 10));
+  map.setFeatureState('vegetation', arbre.id, { highlight: !garde });
+  montrerElagage();
+}
+
+function garderLots() {
+  try {
+    localStorage.setItem(CLE_ARBRES, JSON.stringify(lots));
+    montrerElagage();
+  } catch (e) {
+    console.error(e);
+    montrerElagage("Ce navigateur n'a pas pu enregistrer les suppressions. Copiez la liste avant de fermer.");
+  }
+}
+
+$('supprimer').addEventListener('click', () => {
+  lots.push([...selection].map(([id, pied]) => [id, ...pied]));
+  for (const id of selection.keys()) map.setFeatureState('vegetation', id, { highlight: false, hidden: true });
+  selection.clear();
+  garderLots();
+});
+
+$('retablir').addEventListener('click', () => {
+  for (const [id] of lots.pop() ?? []) cacherArbre(id, false);
+  garderLots();
+});
+
+$('copier').addEventListener('click', async () => {
+  const liste = JSON.stringify(lots.flat());
+  try {
+    await navigator.clipboard.writeText(`Arbres à supprimer : ${liste}`);
+    montrerElagage('Liste copiée. Collez-la dans la conversation avec Claude.');
+  } catch (e) {
+    console.error(e);
+    montrerElagage(`Copiez cette liste : ${liste}`);
+  }
+});
+
+// Mention exigée par la Licence Ouverte, ouverte et refermée par le bouton « i ».
+const SOURCES = 'Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Licence Ouverte Etalab 2.0. '
+  + 'Cadastre : Parcellaire Express (PCI), IGN et DGFiP.';
+$('sources').addEventListener('click', () => {
+  const ouverte = !$('fiche').hidden && $('fiche').querySelector('p').textContent === SOURCES;
+  choisir(null);
+  if (ouverte) return ELAGAGE && montrerElagage();
+  touche = true;
+  ficher({ titre: 'Sources', detail: SOURCES });
+});
+$('fermer').addEventListener('click', () => {
+  choisir(null);
+  if (ELAGAGE) montrerElagage();
+});
+
+$('chemins').addEventListener('click', () => {
+  chemins = !chemins;
+  $('chemins').setAttribute('aria-pressed', String(chemins));
+  if (!choisie) choisir(null);
+  afficherChemins();
+});
+
+// Pics nommés par l'IGN, le cadastre de 1812 ou Cassini autour de Cannanot et rochers de la propriété, chargés au premier clic.
+let picsCharges = null;
+$('pics').addEventListener('click', () => {
+  pics = !pics;
+  $('pics').setAttribute('aria-pressed', String(pics));
+  if (!choisie) choisir(null);
+  picsCharges ??= fetch('pics.geojson').then(async (reponse) => {
+    if (!reponse.ok) throw new Error(`Pics : ${reponse.status}`);
+    ajouterPastilles((await reponse.json()).features, () => pics);
+    placerPastilles();
+  }).catch((e) => {
+    console.error(e);
+    picsCharges = null;
+    ficher("Les pics n'ont pas pu être chargés. Réessayez.");
+  });
+  placerPastilles();
+});
+
+$('batiments').addEventListener('click', () => {
+  batiments = !batiments;
+  $('batiments').setAttribute('aria-pressed', String(batiments));
+  if (!choisie) choisir(null);
+  afficherBatiments();
+});
+
+const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// Végétation progressive, à la demande de seb : 0 = sous le sol, 1 = tous les arbres à leur taille.
+let pousse = 1;
+let tourPousse = 0; // une animation plus récente arrête la précédente
+function reglerPousse(part) {
+  pousse = part;
+  const p = part * part * (3 - 2 * part);
+  map.set({ treeDensity: Math.min(1, p * 2.5), treeScale: 0.25 + 0.75 * Math.max(0, (p - 0.15) / 0.85) });
+}
+
+// Renvoie faux si une autre animation a pris la suite.
+async function faireVarierPousse(vers, duree) {
+  const tour = ++tourPousse;
+  if (vers > pousse) await map.whenIdle(2500); // les arbres sont chargés avant de pousser
+  const depuis = pousse;
+  const ms = duree * Math.abs(vers - depuis);
+  let debut = null;
+  while (tour === tourPousse && pousse !== vers) {
+    const t = await new Promise((ok) => requestAnimationFrame(ok));
+    if (tour !== tourPousse) break;
+    debut ??= t;
+    const part = Math.min(1, (t - debut) / ms);
+    reglerPousse(part < 1 ? depuis + (vers - depuis) * part : vers);
+  }
+  return tour === tourPousse;
+}
+
+// Descente animée depuis la Bretagne ; un clic, la molette ou une touche mène tout de suite à l'arrivée.
+async function descendre() {
+  reglerPousse(0);
+  // Vu de haut, la carte chargerait d'abord les photos de détail, invisibles : on les garde pour la fin de la descente.
+  const { ortho } = map;
+  const utile = ortho.needed.bind(ortho);
+  ortho.needed = (i) => utile(i) && ortho.levels[i].extent > ortho.height / 4;
+  const chemin = await map.cameraPath(BRETAGNE.vue, DEPART);
+  const gestes = ['pointerdown', 'wheel', 'keydown'];
+  let fini = false;
+  const arriver = () => {
+    if (fini) return;
+    fini = true;
+    for (const g of gestes) removeEventListener(g, arriver, true);
+    delete ortho.needed;
+    enDescente = false;
+    $('carte').style.opacity = '';
+    document.body.classList.remove('ouverture');
+    map.jumpTo(DEPART);
+    faireVarierPousse(1, DUREE_POUSSE);
+  };
+  for (const g of gestes) addEventListener(g, arriver, { capture: true, passive: true });
+  // La Bretagne apparaît une fois sa photo aérienne chargée, puis la descente commence.
+  const limite = performance.now() + 9000;
+  while (!fini && performance.now() < limite && !BRETAGNE.photos.every((i) => ortho.levels[i].center)) await attendre(100);
+  await attendre(400); // le temps que la photo remplace les couleurs du relief
+  $('carte').style.opacity = '';
+  await attendre(1800);
+  let debut = null;
+  const avancer = (t) => {
+    if (fini) return;
+    debut ??= t;
+    const part = (t - debut) / DUREE_DESCENTE;
+    if (part >= 1) return arriver();
+    map.jumpTo(chemin.at(part));
+    requestAnimationFrame(avancer);
+  };
+  requestAnimationFrame(avancer);
+}
+
+// Boutons et couleur des barres du téléphone selon la vue.
+function accorderPage() {
+  $('vegetation').hidden = vue !== VUES['3D'];
+  document.documentElement.style.setProperty('--fond', vue.fond);
+  document.querySelector('meta[name="theme-color"]').content = vue.fond;
+}
+
+// Douar 0.9.4 ne garde que 1600 tuiles de relief. Une vue fine en dessine plus de 1000 : en tournant, il jetait celles
+// qu'il allait redessiner, et tout le relief redevenait flou un instant. On en garde davantage (8 Ko par tuile).
+// Méthode interne à Douar, à revoir si douar.js est mis à jour.
+const TUILES_RELIEF = ORDINATEUR ? 12000 : 6000;
+function garderRelief() {
+  const { meshes } = map;
+  const evincer = meshes?.evict;
+  if (!evincer || !meshes.terrain) return;
+  meshes.evict = function (instant) {
+    const toutes = this.terrain;
+    // Au-delà du plafond, seules les plus anciennes sont proposées à l'éviction.
+    const anciennes = toutes.size > TUILES_RELIEF
+      ? [...toutes].sort((a, b) => a[1].lastUsed - b[1].lastUsed).slice(0, 4000)
+      : [];
+    this.terrain = new Map(anciennes);
+    try {
+      evincer.call(this, instant);
+      for (const [cle] of anciennes) if (!this.terrain.has(cle)) toutes.delete(cle);
+    } finally {
+      this.terrain = toutes;
+    }
+  };
+}
+
+// L'angle de la caméra ne change pas, à la demande de seb.
+function changerVue(nouvelle) {
+  vue = nouvelle;
+  reglerFinesse(vue.finesse);
+  map.set(vue.settings);
+  situerSol();
+  tourPousse++;
+  reglerPousse(VUES['3D'].settings.vegetation === 'hidden' ? 0 : 1);
+  map.setShader('terrain', vue.ombrage);
+  accorderPage();
+  for (const m of modeles) m.objet.setVisible(m.visible());
+}
+
+// La végétation ne se règle qu'en 3D ; le choix est gardé quand on change de vue.
+$('vegetation').addEventListener('click', () => {
+  const { settings } = VUES['3D'];
+  const visible = settings.vegetation === 'hidden';
+  settings.vegetation = visible ? PRESETS.lod1.vegetation : 'hidden';
+  $('vegetation').setAttribute('aria-pressed', String(visible));
+  if (visible) map.set({ vegetation: settings.vegetation });
+  faireVarierPousse(visible ? 1 : 0, DUREE_POUSSE_BOUTON).then((finie) => {
+    if (finie && !visible) map.set({ vegetation: 'hidden' });
+  });
+});
+
+for (const [nom, v] of Object.entries(VUES)) {
+  const bouton = document.createElement('button');
+  bouton.type = 'button';
+  bouton.textContent = nom;
+  bouton.setAttribute('aria-pressed', String(v === vue));
+  bouton.addEventListener('click', () => {
+    changerVue(v);
+    for (const b of $('choix').children) b.setAttribute('aria-pressed', String(b === bouton));
+  });
+  $('choix').append(bouton);
+}
+
+// Boussole, vue d'ensemble et zoom.
+const CIBLE = () => ({ target: map.center?.pos ?? DEPART.target, distance: distanceSol(), pitch: (map.camera.state.pitch * 180) / Math.PI });
+const zoomer = (facteur) => {
+  const { distance, ...cible } = CIBLE();
+  map.flyTo({ ...cible, bearing: (map.camera.state.heading * 180) / Math.PI, distance: Math.min(Math.max(distance * facteur, 25), 60000), duration: 350 });
+};
+$('plus').addEventListener('click', () => zoomer(0.6));
+$('moins').addEventListener('click', () => zoomer(1 / 0.6));
+$('nord').addEventListener('click', () => map.flyTo({ ...CIBLE(), bearing: 0, duration: 700 }));
+$('ensemble').addEventListener('click', () => {
+  centrer = false;
+  montrerCentrage();
+  map.flyTo({ ...DEPART, duration: 1600 });
+});
+const orienterBoussole = () => {
+  $('nord').firstElementChild.style.transform = `rotate(${-map.camera.state.heading}rad)`;
+};
+
+// Sur téléphone, les calques s'ouvrent dans un volet ; toucher la carte le referme.
+const ouvrirVolet = (ouvert) => {
+  $('couches').classList.toggle('ouvert', ouvert);
+  $('calques').setAttribute('aria-expanded', String(ouvert));
+  document.body.classList.toggle('volet', ouvert);
+};
+$('calques').addEventListener('click', () => ouvrirVolet($('calques').getAttribute('aria-expanded') !== 'true'));
+
+$('position').addEventListener('click', () => {
+  centrer = true;
+  montrerCentrage();
+  if (suivi === null) demarrerSuivi();
+  if (derniere) allerA(derniere, true);
+});
+
+document.addEventListener('visibilitychange', garderEcranAllume);
+
+reglerFinesse(vue.finesse);
+accorderPage();
+// Lue avant la carte, car le sol de la vue 3D en dépend.
+const limite = await fetch('limite.geojson').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+if (limite) VUES['3D'].ombrage = solVert(limite.geometry.coordinates[0]);
+try {
+  map = await DouarMap.create({
+    container: 'carte',
+    accessKey: CLE,
+    ...(ELAGAGE ? DEPART_ELAGAGE : DESCENTE ? BRETAGNE.vue : DEPART),
+    settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
+    shaders: { terrain: vue.ombrage, vegetation: ARBRES, roads: ROUTES, post: FINITION },
+    keyboard: false,
+  });
+  window.__m = map; map.on('error', (e) => bloquer(e.code));
+  map.on('lost', () => bloquer('other'));
+  if (map.accessError) bloquer(map.accessError.code);
+  // Déplacer la carte au doigt arrête le centrage ; le point continue de suivre.
+  map.canvas.addEventListener('pointermove', (e) => {
+    if (!centrer || !e.buttons) return;
+    centrer = false;
+    montrerCentrage();
+  });
+  garderRelief();
+  situerSol();
+  orienterBoussole();
+  map.canvas.addEventListener('pointerdown', () => ouvrirVolet(false));
+  map.on('move', () => {
+    situerSol();
+    orienterBoussole();
+    if (!cadastre || attente) return;
+    attente = setTimeout(() => {
+      attente = 0;
+      chargerParcelles();
+    }, 500);
+  });
+  map.on('idle', chargerParcelles);
+  map.canvas.addEventListener('pointerup', (e) => {
+    doigt.sx = e.offsetX;
+    doigt.sy = e.offsetY;
+  }, true);
+  map.on('click', ELAGAGE ? choisirArbre : toucher);
+  map.on('render', placerPastilles);
+  chargerLimite().catch((e) => {
+    console.error(e);
+    ficher("La limite de propriété n'a pas pu être chargée. Rouvrez la carte.");
+  });
+  chargerBatiments().catch((e) => {
+    console.error(e);
+    ficher("Les bâtiments n'ont pas pu être chargés. Rouvrez la carte.");
+  });
+  chargerChemins().catch((e) => {
+    console.error(e);
+    ficher("Les chemins n'ont pas pu être chargés. Rouvrez la carte.");
+  });
+  chargerArbres().catch((e) => console.error(e));
+  if (ELAGAGE) {
+    $('reglages').hidden = $('outils').hidden = true;
+    document.body.classList.add('elagage');
+    $('elagage').hidden = false;
+    montrerElagage();
+  }
+  $('commandes').hidden = false;
+  if (!ELAGAGE) $('outils').hidden = false;
+  if (DESCENTE) {
+    descendre().catch((e) => {
+      console.error(e);
+      enDescente = false;
+      document.body.classList.remove('ouverture');
+      $('carte').style.opacity = '';
+      reglerPousse(1);
+      map.jumpTo(DEPART);
+    });
+  }
+} catch (e) {
+  console.error(e);
+  bloquer(e instanceof UnsupportedError ? 'unsupported' : 'other');
+}
+    </script>
+  </body>
+</html>
