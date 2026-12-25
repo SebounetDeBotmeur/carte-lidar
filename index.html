@@ -69,21 +69,25 @@
       #titre { padding: 14px 16px 13px; }
       #titre h1 { font-size: 21px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
       #titre p { margin-top: 2px; font-size: 13px; color: var(--discret); }
-      #reglages { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+      #reglages { display: flex; flex-direction: column; gap: 8px; padding: 8px; max-height: calc(100dvh - var(--haut) - 100px); overflow-y: auto; }
       #choix, #scans { display: flex; padding: 3px; border-radius: 11px; background: rgb(22 33 28 / 0.08); }
       #choix button { flex: 1; min-height: 34px; padding: 0 14px; border-radius: 8.5px; font-weight: 600; font-size: 14px; color: var(--discret); transition: background 0.2s, color 0.2s; }
       #choix button[aria-pressed='true'] { color: var(--encre); background: #fff; box-shadow: 0 1px 3px rgb(22 33 28 / 0.22); }
       #scans { margin: 2px 0 6px; }
       #scans button { flex: 1; width: auto; min-height: 32px; padding: 0 4px; border-radius: 8.5px; justify-content: center; font-weight: 600; font-size: 12.5px; color: var(--discret); }
       #scans button[aria-pressed='true'] { color: var(--encre); background: #fff; box-shadow: 0 1px 3px rgb(22 33 28 / 0.22); }
-      #couleurs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 6px; }
-      #couleurs[hidden], #legende[hidden], #bosses[hidden], #arbres[hidden] { display: none; }
-      #nuage { display: flex; gap: 14px; padding: 2px 8px 4px; }
-      #nuage label { flex: 1; min-width: 0; }
-      #nuage input { display: block; width: 100%; }
-      #couleurs button { width: auto; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgb(22 33 28 / 0.08); }
-      #couleurs button[aria-pressed='true'] { color: #fff; background: var(--vert); }
-      #scans button::before, #couleurs button::before { display: none; }
+      #couleurs, #rendus { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 6px; }
+      #couleurs[hidden], #rendus[hidden], #fins[hidden], #legende[hidden], #bosses[hidden], #arbres[hidden] { display: none; }
+      #nuage { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; padding: 2px 8px 6px; }
+      #nuage label { min-width: 0; }
+      #nuage input[type='range'] { display: block; width: 100%; }
+      #nuage #hd { display: flex; flex-direction: column; align-items: flex-start; cursor: pointer; }
+      #nuage #densite { flex: none; width: 20px; height: 20px; margin: 4px 0; }
+      #fins svg.fleche { margin-left: auto; width: 18px; height: 18px; transition: transform 0.2s; }
+      #fins[aria-expanded='true'] .fleche { transform: rotate(180deg); }
+      #couleurs button, #rendus button { width: auto; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgb(22 33 28 / 0.08); }
+      #couleurs button[aria-pressed='true'], #rendus button[aria-pressed='true'] { color: #fff; background: var(--vert); }
+      #scans button::before, #couleurs button::before, #rendus button::before { display: none; }
       #legende { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 8px 8px; line-height: 1.35; }
       #legende span { display: inline-flex; align-items: center; gap: 5px; }
       #legende span::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
@@ -191,6 +195,8 @@
         #choix [aria-pressed='false'] svg { display: none; }
         #choix [aria-expanded='false'] svg { transform: rotate(180deg); }
         #couches, #analyse { order: -1; flex-basis: 100%; }
+        #reglages { max-height: none; overflow: visible; }
+        #analyse { max-height: 52dvh; overflow-y: auto; }
         .volet #analyse, #analyse.replie, body:has(#fiche:not([hidden])) #analyse { display: none; }
         .curseurs input { height: 36px; touch-action: none; }
         #couches:not(.ouvert) { display: none; }
@@ -219,9 +225,19 @@
             <div id="scans" class="segments" role="group" aria-label="Scan LiDAR"></div>
             <div id="couleurs" role="group" aria-label="Couleur des points" hidden></div>
             <p id="legende" class="curseurs" hidden></p>
+            <div id="rendus" role="group" aria-label="Rendu des points" hidden></div>
+            <button id="fins" type="button" aria-expanded="false" aria-controls="nuage" hidden>
+              <svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/></svg>Réglages fins<svg class="fleche" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
             <div id="nuage" class="curseurs" hidden>
-              <label>Taille des points<input id="grosseur" type="range" min="0.6" max="4" step="0.1" value="1.8" /></label>
-              <label>Relief<input id="ombres" type="range" min="0" max="100" value="60" /></label>
+              <label>Taille des points<input id="grosseur" type="range" min="0.6" max="4" step="0.1" /></label>
+              <label>Relief<input id="ombres" type="range" min="0" max="15" /></label>
+              <label>Détails<input id="details" type="range" min="0" max="15" /></label>
+              <label>Contours<input id="contours" type="range" min="0" max="15" /></label>
+              <label>Couleur<input id="couleur" type="range" min="0" max="15" /></label>
+              <label>Luminosité<input id="clarte" type="range" min="0.5" max="1.5" step="0.05" /></label>
+              <label>Lumière<input id="lampe" type="range" min="-180" max="180" step="15" aria-label="Direction de la lumière sur les points" /></label>
+              <label id="hd">Haute définition<input id="densite" type="checkbox" /></label>
             </div>
             <button id="arbres" type="button" aria-pressed="true" hidden>
               <svg viewBox="0 0 24 24"><path d="M12 21v-5"/><path d="m12 3-6 8h3l-4 5h14l-4-5h3Z"/></svg>Arbres<i></i>
@@ -617,10 +633,15 @@ fn post(p: Pixel) -> vec3f {
     if (n >= 5.0) { c = teinte / n; d = fond / n; break; }
   }
   if (d == 0.0) { return c; }
-  // À partir de 2, ce sont les couleurs de la photo : ses ombres bleues sont ramenées au gris et éclaircies.
-  let photo = C.edl.y >= 2.0;
-  let force = C.edl.y - select(0.0, 2.0, photo);
-  if (photo) {
+  // Les réglages arrivent ensemble dans un nombre entier, voir reglagesPoints.
+  var code = u32(C.edl.y + 0.5);
+  let photo = (code & 1u) == 1u;
+  let force = f32((code >> 1u) & 15u) / 15.0;
+  let detail = f32((code >> 5u) & 15u) / 15.0;
+  let trait_ = f32((code >> 9u) & 15u) / 15.0;
+  let vif = f32((code >> 13u) & 15u) / 10.0;
+  let azimut = f32(code >> 17u) * radians(15.0);
+  if (photo) { // ses ombres bleues sont ramenées au gris et éclaircies
     c = pow(max(c, vec3f(0.0)), vec3f(0.8));
     c.b = min(c.b, 0.5 * (c.r + c.g));
   }
@@ -645,8 +666,25 @@ fn post(p: Pixel) -> vec3f {
       normale += normalize(cross(a, b));
     }
   }
-  // Lumière du nord-ouest, comme sur une carte en relief.
-  let jour = dot(normalize(normale + vec3f(0.0, 0.0, 0.001)), normalize(vec3f(-0.6, 0.6, 0.75)));
+  // Détails : creux et bosses de moins d'un mètre, et couleur plus nette que ses voisines.
+  // Contours : un trait sombre là où un objet passe devant un autre.
+  var fin = 0.0;
+  var bord = 0.0;
+  var voisine = vec3f(0.0);
+  let pas = clamp(0.35 * metre, 1.5, 14.0);
+  for (var i = 0; i < 8; i++) {
+    let v = sceneDepth(p.pixel + TOUR[i] * pas);
+    fin += clamp((d - select(v, d, v == 0.0)) * metre / pas, -1.5, 1.5) / 8.0;
+    let w = sceneDepth(p.pixel + TOUR[i] * 1.5);
+    bord += max(0.0, log2(d) - log2(select(w, d, w == 0.0))) / 8.0;
+    voisine += sceneColor(p.pixel + TOUR[i] * pas) / 8.0;
+  }
+  if (!photo) { c = max(c + (c - voisine) * 0.8 * detail, vec3f(0.0)); }
+  // Couleur : à zéro, une maquette de plâtre ; au-delà de 1, des teintes plus vives.
+  let gris = vec3f(dot(c, vec3f(0.299, 0.587, 0.114)));
+  c = select(gris + (c - gris) * vif, mix(vec3f(0.86, 0.85, 0.82), c, vif), vif < 1.0);
+  c *= exp(-1.6 * detail * fin) * exp(-min(bord * 160.0, 2.5) * trait_);
+  let jour = dot(normalize(normale + vec3f(0.0, 0.0, 0.001)), normalize(vec3f(0.85 * sin(azimut), 0.85 * cos(azimut), 0.75)));
   let clarte = (0.42 + 0.8 * clamp(jour, 0.0, 1.0)) * exp(-0.65 * creux);
   return clamp(c * mix(1.0, clarte, force), vec3f(0.0), vec3f(1.0));
 }`;
@@ -1482,7 +1520,9 @@ function accorderPage() {
   $('bosses').hidden = scan !== 'sol';
   $('teinte').hidden = !bosses || scan !== 'sol';
   $('soleil').hidden = scan !== 'sol';
-  $('nuage').hidden = scan !== 'points';
+  $('rendus').hidden = $('fins').hidden = scan !== 'points';
+  $('nuage').hidden = scan !== 'points' || $('fins').getAttribute('aria-expanded') !== 'true';
+  for (const b of $('rendus').children) b.setAttribute('aria-pressed', String(b.value === rendu));
   $('arbres').hidden = scan !== 'points';
   const legende = scan === 'hauteur' ? 'hauteur' : scan === 'points' ? couleurPoints : null;
   $('legende').innerHTML = LEGENDES[legende] ?? '';
@@ -1524,13 +1564,34 @@ const SCANS = {
 };
 const COULEURS_POINTS = { classification: 'Nature', elevation: 'Altitude', intensity: 'Intensité', returns: 'Échos', ortho: 'Photo' };
 const RELIEF = Object.fromEntries(['terrain', 'buildings', 'vegetation', 'quality', 'edl', 'budgetMB', 'pointSize', 'skyColor', 'fogColor', 'exposure', 'edlRadius', 'hiddenClasses'].map((c) => [c, VUES.LiDAR.settings[c]]));
+// Départ choisi par Claude, puis rendus tout prêts. « lampe » : direction de la lumière, 0 au nord-ouest.
+const RENDUS = {
+  equilibre: { nom: 'Équilibré', grosseur: 1.8, ombres: 9, details: 4, contours: 3, couleur: 10, clarte: 1, lampe: 0, arbres: true },
+  details: { nom: 'Détaillé', grosseur: 1.2, ombres: 11, details: 12, contours: 8, couleur: 11, clarte: 1.15, lampe: 0, arbres: true },
+  maquette: { nom: 'Maquette', grosseur: 1.8, ombres: 14, details: 6, contours: 5, couleur: 0, clarte: 1, lampe: 0, arbres: true },
+  sol: { nom: 'Sous les arbres', grosseur: 2.6, ombres: 15, details: 6, contours: 2, couleur: 5, clarte: 1.05, lampe: 0, arbres: false },
+};
+const CURSEURS_POINTS = ['grosseur', 'ombres', 'details', 'contours', 'couleur', 'clarte', 'lampe'];
+let rendu = 'equilibre'; // null dès qu'un curseur est touché
+function choisirRendu(cle) {
+  rendu = cle;
+  for (const id of CURSEURS_POINTS) $(id).value = RENDUS[cle][id];
+  $('arbres').setAttribute('aria-pressed', String(RENDUS[cle].arbres));
+}
+// Un seul réglage de Douar arrive jusqu'à LECTURE_POINTS : tout y tient, 4 bits par curseur puis la direction par pas de 15°.
+const reglagesPoints = () => {
+  const n = (id) => Number($(id).value);
+  const quart = Math.round(((LUMIERE + n('lampe') + 360) % 360) / 15) % 24;
+  return Number(couleurPoints === 'ortho') + 2 * (n('ombres') + 16 * (n('details') + 16 * (n('contours') + 16 * (n('couleur') + 16 * quart))));
+};
 const POINTS = () => ({
-  terrain: 'points', buildings: 'points', vegetation: 'points', quality: ORDINATEUR ? 'high' : 'auto', budgetMB: ORDINATEUR ? 1024 : 384,
+  terrain: 'points', buildings: 'points', vegetation: 'points',
+  quality: $('densite').checked ? (ORDINATEUR ? 'ultra' : 'high') : ORDINATEUR ? 'high' : 'auto', budgetMB: ORDINATEUR ? 1024 : 384,
   skyColor: '#1f272b', fogColor: '#1f272b', // fond sombre : les trous entre les points ne scintillent pas
   colorMode: couleurPoints,
-  exposure: couleurPoints === 'ortho' ? 2 : 1,
+  exposure: Math.min(2, $('clarte').value * (couleurPoints === 'ortho' ? 1.8 : 1)),
   pointSize: Number($('grosseur').value),
-  edlRadius: $('ombres').value / 100 + (couleurPoints === 'ortho' ? 2 : 0), // force du relief, plus 2 pour la photo, voir LECTURE_POINTS
+  edlRadius: reglagesPoints(),
   hiddenClasses: $('arbres').getAttribute('aria-pressed') === 'true' ? [65] : [65, 3, 4, 5],
 });
 let scan = 'sol';
@@ -1802,6 +1863,7 @@ async function teinterVers(but) {
 for (const [groupe, choix, choisirUn] of [
   ['scans', Object.entries(SCANS).map(([cle, { nom }]) => [cle, nom]), (cle) => { scan = cle; }],
   ['couleurs', Object.entries(COULEURS_POINTS), (cle) => { couleurPoints = cle; }],
+  ['rendus', Object.entries(RENDUS).map(([cle, { nom }]) => [cle, nom]), choisirRendu],
 ]) {
   for (const [value, textContent] of choix) {
     const bouton = Object.assign(document.createElement('button'), { type: 'button', value, textContent });
@@ -1813,9 +1875,19 @@ for (const [groupe, choix, choisirUn] of [
     $(groupe).append(bouton);
   }
 }
-for (const id of ['grosseur', 'ombres']) $(id).addEventListener('input', () => map.set(POINTS()));
+choisirRendu(rendu);
+for (const id of [...CURSEURS_POINTS, 'densite']) $(id).addEventListener('input', () => {
+  if (id !== 'densite') rendu = null;
+  accorderPage();
+  map.set(POINTS());
+});
+$('fins').addEventListener('click', () => {
+  $('fins').setAttribute('aria-expanded', String($('nuage').hidden));
+  accorderPage();
+});
 $('arbres').addEventListener('click', () => {
   $('arbres').setAttribute('aria-pressed', String($('arbres').getAttribute('aria-pressed') !== 'true'));
+  rendu = null;
   changerVue(vue);
 });
 $('bosses').addEventListener('click', async () => {
