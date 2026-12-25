@@ -349,7 +349,8 @@ fn surface(s: Surface) -> vec3f {
   if (s.kind == 7u) { teinte = vec3f(0.40, 0.47, 0.28); }
   teinte = mix(teinte, s.color / l * 0.38, 0.3);
   let lumiere = mix(0.42, 1.35, jour * 0.65 + (0.5 + 0.5 * n.z) * 0.35);
-  let feuillage = 1.0 + (0.5 * touffes + 0.5 * feuilles - 0.5) * mix(0.35, 1.1, pres);
+  let fin = select(0.5, feuB(s.world * 7.0 + 5.0), s.depth < 220.0);
+  let feuillage = 1.0 + (0.4 * touffes + 0.35 * feuilles + 0.25 * fin - 0.5) * mix(0.35, 1.05, pres);
   let c = teinte * lumiere * feuillage * mix(vec3f(0.84, 0.95, 1.08), vec3f(1.07, 1.03, 0.88), jour);
   return clamp(c, vec3f(0.0), vec3f(1.0));
 }`;
@@ -365,7 +366,7 @@ fn post(p: Pixel) -> vec3f {
     let metre = p.pixel.y / max(p.uv.y, 0.001) * 1.072 / p.depth; // pixels par mètre, pour un champ de 50°
     // Les voisins tournent d'un pixel à l'autre : le bord de l'ombre se fond au lieu de se dédoubler.
     let grain = fract(52.9829 * fract(dot(p.pixel, vec2f(0.06711, 0.00584))));
-    let tour = vec2f(cos(grain * 6.2832), sin(grain * 6.2832));
+    let tour = vec2f(cos(grain * 0.7), sin(grain * 0.7));
     var creux = 0.0;
     for (var e = 0; e < 2; e++) {
       let rayon = select(6.0, 1.8, e == 0);
@@ -374,7 +375,7 @@ fn post(p: Pixel) -> vec3f {
       var o = 0.0;
       for (var i = 0; i < 7; i++) {
         let v = VOISINS[i];
-        let d = vec2f(v.x * tour.x - v.y * tour.y, v.x * tour.y + v.y * tour.x) * px * (0.6 + 0.4 * grain);
+        let d = vec2f(v.x * tour.x - v.y * tour.y, v.x * tour.y + v.y * tour.x) * px * (0.85 + 0.15 * grain);
         let da = sceneDepth(p.pixel + d);
         let db = sceneDepth(p.pixel - d);
         if (da == 0.0 || db == 0.0) { continue; }
