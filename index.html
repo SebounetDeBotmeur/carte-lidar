@@ -174,7 +174,7 @@
         #couches:not(.ouvert) { display: none; }
         #couches.ouvert { animation: monter 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
         #bas { bottom: calc(var(--bas) + 72px); }
-        .volet #bas { display: none; }
+        .volet #bas, .volet #outils { display: none; }
         .elagage #bas { bottom: var(--bas); }
       }
       @media (max-height: 460px) and (min-width: 641px) { #titre { display: none; } }
