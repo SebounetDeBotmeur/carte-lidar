@@ -180,6 +180,40 @@
       #pastilles .pic svg { width: 12px; height: 10px; margin-top: 2px; fill: #2b332f; stroke: #fff; stroke-width: 2; paint-order: stroke; }
       #pastilles .eau { font-style: italic; font-weight: 600; }
 
+      /* Coupe : le trait sur la carte, et la tranche de points vue de côté. */
+      #sur-carte { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+      #trait { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; }
+      #trait path:nth-child(1) { fill: rgb(10 108 255 / 0.2); }
+      #trait path:nth-child(2) { stroke: #fff; stroke-width: 5; }
+      #trait path:nth-child(3) { stroke: var(--bleu); stroke-width: 2.5; }
+      #trait circle { fill: var(--bleu); stroke: #fff; stroke-width: 2.5; }
+      #sur-carte button { position: absolute; top: -22px; left: -22px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; font-weight: 700; color: #fff; pointer-events: auto; touch-action: none; cursor: grab; }
+      #sur-carte button::before { content: ''; position: absolute; inset: 7px; z-index: -1; border-radius: 50%; background: var(--bleu); box-shadow: 0 0 0 2.5px #fff, 0 2px 8px rgb(22 33 28 / 0.4); }
+      #sur-carte button svg { width: 18px; height: 18px; color: var(--bleu); }
+      #poignee-centre::before { background: #fff !important; }
+      #coupe { position: absolute; left: calc(env(safe-area-inset-left) + 264px + 2 * var(--marge)); right: calc(env(safe-area-inset-right) + var(--marge)); bottom: var(--bas); height: min(46%, 400px); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: rgb(255 255 255 / 0.95); }
+      #coupe.grand { height: calc(100% - var(--haut) - var(--bas)); }
+      #coupe header, #coupe footer { display: flex; align-items: center; gap: 8px; }
+      #coupe h2 { flex: 1; min-width: 0; font-size: 16px; font-weight: 650; white-space: nowrap; }
+      #coupe h2 span { font-weight: 500; color: var(--discret); }
+      #coupe .puce, #coupe footer button { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 12px; border-radius: 17px; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--encre); background: rgb(22 33 28 / 0.08); }
+      #coupe .puce[aria-pressed='true'] { color: #fff; background: var(--vert); }
+      #coupe footer button { touch-action: none; -webkit-touch-callout: none; }
+      #coupe footer svg { width: 16px; height: 16px; stroke-width: 2.4; }
+      #coupe footer label { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+      #coupe footer output { flex: none; width: 38px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      #coupe .rond { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--discret); }
+      #coupe .rond svg { width: 18px; height: 18px; }
+      #cadre { position: relative; flex: 1; min-height: 0; }
+      #cadre b { position: absolute; top: 0; margin-left: -11px; z-index: 1; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; line-height: 22px; text-align: center; color: #fff; background: var(--bleu); pointer-events: none; }
+      #tranche { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+      #lecture { min-height: 20px; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+      .coupe #bas { display: none; }
+      @media (max-width: 900px) {
+        #coupe { left: var(--marge); right: var(--marge); }
+        .coupe #commandes { display: none; }
+      }
+
       /* Téléphone : le lieu en haut, les réglages en bas, les calques dans un volet. */
       @media (max-width: 640px) {
         :root { --marge: 12px; }
@@ -197,6 +231,10 @@
         #choix [aria-pressed='false'] svg { display: none; }
         #choix [aria-expanded='false'] svg { transform: rotate(180deg); }
         #couches, #analyse { order: -1; flex-basis: 100%; }
+        #coupe { height: 50%; padding: 8px 10px; }
+        #coupe footer { flex-wrap: wrap; }
+        #coupe footer button { flex: 1; justify-content: center; }
+        #coupe footer label { flex-basis: 100%; order: -1; }
         #reglages { max-height: none; overflow: visible; }
         #analyse { max-height: 52dvh; overflow-y: auto; }
         .volet #analyse, #analyse.replie, body:has(#fiche:not([hidden])) #analyse { display: none; }
@@ -215,6 +253,12 @@
     <div id="fond">
       <div id="carte"></div>
       <div id="pastilles" aria-hidden="true"></div>
+      <div id="sur-carte" hidden>
+        <svg id="trait" aria-hidden="true"><path/><path/><path/><circle r="6"/></svg>
+        <button id="poignee-centre" type="button" aria-label="Déplacer la coupe"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9.500 5.500 12 3l2.500 2.500M9.500 18.500 12 21l2.500-2.500M5.500 9.500 3 12l2.500 2.500M18.500 9.500 21 12l-2.500 2.500"/></svg></button>
+        <button id="poignee-a" type="button" aria-label="Déplacer le bout A">A</button>
+        <button id="poignee-b" type="button" aria-label="Déplacer le bout B">B</button>
+      </div>
     </div>
     <div id="vue">
       <div id="accueil" aria-hidden="true"><b>Cannanot</b><span>Sizun, Finistère</span></div>
@@ -225,6 +269,9 @@
           <div id="choix" role="group" aria-label="Fond de carte"></div>
           <div id="analyse" class="lignes" role="group" aria-label="Analyse du relief" hidden>
             <div id="scans" class="segments" role="group" aria-label="Scan LiDAR"></div>
+            <button id="couper" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M3 16.500c3 0 4-3 7-3s4 2 11 1"/><path d="M12 3v6" stroke-dasharray="1.500 2.500"/><path d="M6 6.500 12 3l6 3.500"/></svg>Coupe<i></i>
+            </button>
             <div id="couleurs" role="group" aria-label="Couleur des points" hidden></div>
             <p id="legende" class="curseurs" hidden></p>
             <div id="rendus" role="group" aria-label="Rendu des points" hidden></div>
@@ -299,6 +346,22 @@
           <button id="sources" type="button" aria-label="Sources des données"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 11.200V16M12 8v.01"/></svg></button>
         </div>
       </div>
+      <section id="coupe" class="verre" aria-label="Coupe du terrain" hidden>
+        <header>
+          <h2>Coupe <span id="longueur"></span></h2>
+          <button id="coupe-arbres" class="puce" type="button" aria-pressed="true">Arbres</button>
+          <button id="coupe-relief" class="puce" type="button" aria-pressed="false">Relief ×3</button>
+          <button id="agrandir" class="rond" type="button" aria-pressed="false" aria-label="Agrandir la coupe"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button>
+          <button id="fermer-coupe" class="rond" type="button" aria-label="Fermer la coupe"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div id="cadre"><b id="bout-a">A</b><canvas id="tranche" aria-label="Points vus de côté"></canvas><b id="bout-b">B</b></div>
+        <p id="lecture" role="status"></p>
+        <footer class="curseurs">
+          <button id="reculer" type="button" aria-label="Reculer la tranche"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>Reculer</button>
+          <button id="avancer" type="button" aria-label="Avancer la tranche"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>Avancer</button>
+          <label>Épaisseur<input id="epaisseur" type="range" min="0.5" max="10" step="0.5" value="3" /><output for="epaisseur">3 m</output></label>
+        </footer>
+      </section>
       <p id="etat" class="verre" role="status" hidden></p>
       <div id="bas">
         <section id="fiche" class="verre" role="status" hidden>
@@ -321,6 +384,7 @@
 
     <script type="module">
 import { CLASSES, DEFAULT_SETTINGS, DouarMap, PRESETS, QUALITY_SSE, UnsupportedError, toL93, toWgs84, zonageLabels } from './douar.js';
+import { creerCoupe } from './coupe.js?v=1';
 
 const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
 // L'adresse avec ?arbres ouvre le mode de suppression des arbres, vu de haut.
@@ -802,6 +866,7 @@ if (DESCENTE) {
 }
 let vue = VUES['3D'];
 let map;
+let coupe = null; // outil Coupe, créé avec la carte
 let suivi = null; // identifiant de watchPosition
 let centrer = false; // la carte suit la position
 let derniere = null; // dernière position reçue
@@ -2016,6 +2081,7 @@ $('lumiere').addEventListener('input', () => {
 
 // L'angle de la caméra ne change pas, à la demande de seb.
 function changerVue(nouvelle) {
+  if (nouvelle !== VUES.LiDAR) coupe?.fermer();
   vue.chemins = chemins;
   vue = nouvelle;
   montrerChemins(vue.chemins);
@@ -2111,6 +2177,20 @@ $('position').addEventListener('click', () => {
   if (derniere) allerA(derniere, true);
 });
 
+// La coupe part du milieu de l'écran, et la carte se place pour laisser voir le trait au-dessus de la tranche.
+$('couper').addEventListener('click', () => {
+  if (coupe.ouverte()) return coupe.fermer();
+  const { heading } = map.camera.state;
+  const [x, y, z] = map.center?.pos ?? DEPART.target;
+  const centre = coupe.ouvrir([x, y], heading, [177561, 6830434]); // hors du relevé : le manoir
+  const distance = TELEPHONE.matches ? 75 : 85;
+  const recul = distance * 0.2; // vers le bas de l'écran
+  map.flyTo({
+    target: [centre[0] - Math.sin(heading) * recul, centre[1] - Math.cos(heading) * recul, map.groundHeight(...centre) ?? z],
+    bearing: (heading * 180) / Math.PI, pitch: -65, distance, duration: 900,
+  });
+});
+
 document.addEventListener('visibilitychange', garderEcranAllume);
 
 reglerFinesse(vue.finesse);
@@ -2160,8 +2240,12 @@ try {
     doigt.sx = e.offsetX;
     doigt.sy = e.offsetY;
   }, true);
-  map.on('click', ELAGAGE ? choisirArbre : PLACEMENT ? poserMoulin : toucher);
+  map.on('click', ELAGAGE ? choisirArbre : PLACEMENT ? poserMoulin : (hit) => { if (!coupe?.ouverte()) toucher(hit); });
   map.on('render', placerPastilles);
+  coupe = creerCoupe({ map, $, surChangement: (ouverte) => {
+    $('couper').setAttribute('aria-pressed', String(ouverte));
+    choisir(null);
+  } });
   chargerLimite().catch((e) => {
     console.error(e);
     ficher("La limite de propriété n'a pas pu être chargée. Rouvrez la carte.");
