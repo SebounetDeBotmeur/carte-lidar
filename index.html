@@ -558,6 +558,18 @@ function situerSol() {
 let azimut = 135; // direction d'où vient la lumière sur la vue LiDAR, en degrés ; sud-est au départ, choix de seb
 let contraste = 1; // des bosses et creux, ajusté à ce qui est à l'écran
 let force = 0; // part des couleurs de bosses et creux en ce moment, de 0 à 1
+// La terrasse est taillée dans la pente : le relief est ouvert à sa place, sinon il recouvrirait le dallage.
+const TERRASSE = { x: 177583.9, y: 6830426.6, z: 202.15, cap: 342.6, demiX: 6.5, demiZ: 3.55 };
+function ouvrirTerrasse(code) {
+  const a = (TERRASSE.cap * Math.PI) / 180;
+  return `${code.replace('fn surface(s: Surface) -> vec3f {', '$&\n  if (sousTerrasse(s.world)) { discard; }')}
+fn sousTerrasse(w: vec3f) -> bool { // \`w\` se répète tous les 1024 m : l'altitude écarte presque toutes les autres places
+  let d = fract((w.xy - vec2f(${(TERRASSE.x % 1024).toFixed(3)}, ${(TERRASSE.y % 1024).toFixed(3)})) / 1024.0 + 0.5) * 1024.0 - 512.0;
+  let x = -d.x * ${Math.cos(a).toFixed(6)} + d.y * ${Math.sin(a).toFixed(6)};
+  let z = d.x * ${Math.sin(a).toFixed(6)} + d.y * ${Math.cos(a).toFixed(6)};
+  return abs(x) < ${(TERRASSE.demiX - 0.12).toFixed(2)} && abs(z) < ${(TERRASSE.demiZ - 0.12).toFixed(2)} && w.z > 201.0 && w.z < 205.0;
+}`;
+}
 function solVert(anneau) {
   const points = anneau.map((p) => { const [x, y] = toL93(...p); return [x - ORIGINE[0], y - ORIGINE[1]]; });
   const f = (v) => v.toFixed(4);
@@ -1154,16 +1166,15 @@ const DECOR = [{
   id: 'piscine', modele: 'piscine.glb?v=2', position: [177451.55, 6830401.36, 183.3], cap: 5.3, arbres: [],
 }];
 // La terrasse et son escalier à 3 marches, posé contre un bord : côté vu du chemin, et place le long de ce bord en mètres.
-const TERRASSE = { x: 177583.9, y: 6830426.6, z: 203.85, cap: 342.6, demiX: 6.5, demiZ: 3.55 };
 const COTES = { avant: 0, gauche: 90, arriere: 180, droite: 270 };
-const MARCHES = { cote: 'arriere', u: 5 };
+const MARCHES = { cote: 'droite', u: 1.7 };
 function bordTerrasse({ cote, u }) {
   const { x, y, z, cap, demiX, demiZ } = TERRASSE;
   const a = (cap * Math.PI) / 180;
   const [lx, lz] = { avant: [u, demiZ], arriere: [u, -demiZ], gauche: [-demiX, u], droite: [demiX, u] }[cote];
   return { position: [x - lx * Math.cos(a) + lz * Math.sin(a), y + lx * Math.sin(a) + lz * Math.cos(a), z], cap: (cap + COTES[cote]) % 360 };
 }
-const MODELE_ESCALIER = { id: 'escalier', modele: 'escalier.glb?v=1', ...bordTerrasse(MARCHES) };
+const MODELE_ESCALIER = { id: 'escalier', modele: 'escalier.glb?v=2', ...bordTerrasse(MARCHES) };
 // Lieux-dits : leur nom reste affiché dans les deux vues.
 const LIEUX = [{
   type: 'Feature',
@@ -2163,7 +2174,7 @@ function changerVue(nouvelle) {
   situerSol();
   tourPousse++;
   reglerPousse(VUES['3D'].settings.vegetation === 'hidden' ? 0 : 1);
-  map.setShader('terrain', vue.ombrage);
+  map.setShader('terrain', ouvrirTerrasse(vue.ombrage));
   map.setShader('post', vue === VUES.LiDAR && scan === 'points' ? LECTURE_POINTS : FINITION);
   accorderPage();
   for (const m of modeles) m.objet.setVisible(m.visible());
@@ -2276,7 +2287,7 @@ try {
     accessKey: CLE,
     ...(ELAGAGE ? DEPART_ELAGAGE : PLACEMENT ? DEPART_PLACEMENT : ESCALIER ? DEPART_ESCALIER : DESCENTE ? BRETAGNE.vue : DEPART),
     settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
-    shaders: { terrain: vue.ombrage, vegetation: ARBRES, roads: ROUTES, post: FINITION },
+    shaders: { terrain: ouvrirTerrasse(vue.ombrage), vegetation: ARBRES, roads: ROUTES, post: FINITION },
     keyboard: false,
   });
   map.on('error', (e) => bloquer(e.code));
