@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+
+<html lang="fr">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1, viewport-fit=cover" name="viewport"/>
+<title>Carte interactive · Kan an Od</title>
+<meta content="La carte 3D de Kan an Od : le relief, les bâtiments, les chemins et l'histoire du domaine." name="description"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&amp;family=EB+Garamond:ital,wght@0,400;0,500;1,400&amp;family=Jost:wght@400;500&amp;family=Homemade+Apple&amp;display=swap" rel="stylesheet"/>
+<link href="css/site.css" rel="stylesheet"/>
+<link href="css/carte.css" rel="stylesheet"/>
+<link href="carte-interactive.html" hreflang="fr" rel="alternate"/><link href="en-carte-interactive.html" hreflang="en" rel="alternate"/><link href="nl-carte-interactive.html" hreflang="nl" rel="alternate"/></head>
+<body>
+<div class="gate" id="gate">
+<form autocomplete="off" class="gate-box" id="gateform">
+<img alt="" height="54" src="img/marque.png" width="54"/>
+<p class="gate-t">Moulins et Manoir<br/>de Kan an Od</p>
+<label class="label" for="gatecode">Code d'accès</label>
+<input id="gatecode" inputmode="numeric" maxlength="12" name="code" required=""/>
+<button class="btn solid" type="submit">Entrer</button>
+<p class="gate-err" hidden="" id="gateerr">Code incorrect, réessayez.</p>
+</form>
+</div>
+<script>
+(function(){
+  var g=document.getElementById('gate'), ok=false;
+  try{ ok=sessionStorage.getItem('kao')==='1'; }catch(e){}
+  if(ok){ g.remove(); return; }
+  document.documentElement.classList.add('locked');
+  document.getElementById('gateform').addEventListener('submit',function(e){
+    e.preventDefault();
+    var v=document.getElementById('gatecode').value.trim();
+    if(v==='1926'){ try{sessionStorage.setItem('kao','1')}catch(e){} document.documentElement.classList.remove('locked'); g.remove(); }
+    else { document.getElementById('gateerr').hidden=false; }
+  });
+  document.getElementById('gatecode').focus();
+})();
+</script>
+<header class="top">
+<div class="wrap">
+<a class="brand" href="index.html"><img alt="" height="34" src="img/marque.png" width="34"/><span>Moulins et Manoir<br/>de Kan an Od</span></a>
+<nav aria-label="Navigation principale"><ul><li><a href="index.html">Accueil</a></li><li><a href="domaine.html">Le domaine</a></li><li><a href="histoire.html">L'histoire</a></li><li><a href="galerie.html">Galerie</a></li><li><a aria-current="page" href="carte-interactive.html">Carte interactive</a></li><li><a href="contact.html">Contact</a></li></ul></nav>
+<div aria-label="Langue / Language / Taal" class="lang" role="navigation"><a aria-current="true" href="carte-interactive.html" hreflang="fr" lang="fr" title="Français">FR</a><a href="en-carte-interactive.html" hreflang="en" lang="en" title="English">EN</a><a href="nl-carte-interactive.html" hreflang="nl" lang="nl" title="Nederlands">NL</a></div></div>
+</header>
+<script>(function(){var h=document.querySelector('header.top');function u(){if(h)document.documentElement.style.setProperty('--hh',h.offsetHeight+'px')}u();addEventListener('resize',u);addEventListener('load',u)})();</script>
+<main class="carte3d">
+<a class="btn solid" href="https://sebounetdebotmeur.github.io/carte-lidar/" target="_blank" rel="noopener">Ouvrir la carte interactive</a>
+<iframe data-src="https://sebounetdebotmeur.github.io/carte-lidar/" title="Carte interactive du domaine" allow="geolocation; clipboard-write; fullscreen" allowfullscreen></iframe>
+</main>
+<script>
+(function(){
+  var c=document.querySelector('.carte3d iframe'), g=document.getElementById('gate');
+  // La carte démarre une fois le code saisi : son animation d'ouverture se joue alors sous les yeux du visiteur.
+  function lancer(){ c.src=c.dataset.src; }
+  document.addEventListener('securitypolicyviolation',function(e){ if(/frame|child/.test(e.effectiveDirective)) c.hidden=true; });
+  if(!g) lancer();
+  else new MutationObserver(function(m,o){ if(!document.getElementById('gate')){ o.disconnect(); lancer(); } }).observe(document.body,{childList:true});
+  // Retour par le bouton « précédent » : on relance la carte et son animation
+  addEventListener('pageshow',function(e){ if(e.persisted && !document.getElementById('gate')) lancer(); });
+})();
+</script>
+</body>
+</html>
