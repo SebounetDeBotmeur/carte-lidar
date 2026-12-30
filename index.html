@@ -390,6 +390,7 @@ const CLE = 'dk_2b599d9fa9cd8e02aa4578366c5008c55184041700460d6c';
 // L'adresse avec ?arbres ouvre le mode de suppression des arbres, vu de haut.
 const ELAGAGE = new URLSearchParams(location.search).has('arbres');
 const PLACEMENT = new URLSearchParams(location.search).has('moulin'); // seb pose lui-même le moulin à vent
+const ESCALIER = new URLSearchParams(location.search).has('escalier'); // ou l'escalier de la terrasse
 // Vues d'ouverture choisies par seb, d'après ses captures (Cannanot, Sizun) : point regardé en Lambert 93 et altitude IGN69.
 // Ordinateur : souris ou pavé tactile, et fenêtre plus large que haute.
 const DEPART_TELEPHONE = { target: [177390.5, 6830565.3, 200], distance: 931, bearing: 137.7, pitch: -23.5 };
@@ -427,6 +428,7 @@ if (createSampler) {
 }
 const DUREE_POUSSE_BOUTON = 2500; // ms, avec le bouton « Végétation »
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
+const DEPART_ESCALIER = { target: [177583.9, 6830426.6, 203], distance: 34, bearing: 162.6, pitch: -58 };
 const DEPART_PLACEMENT = { target: [177595, 6830285, 215], distance: 300, bearing: 0, pitch: -60 };
 const DISTANCE_POSITION = 260; // mètres entre la caméra et ma position
 
@@ -866,7 +868,7 @@ const reglerFinesse = (finesse) => {
   QUALITY_SSE.ultra = ERREUR_ULTRA / finesse;
 };
 
-const DESCENTE = !ELAGAGE && !PLACEMENT && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DESCENTE = !ELAGAGE && !PLACEMENT && !ESCALIER && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let enDescente = DESCENTE;
 if (DESCENTE) {
   $('carte').style.opacity = 0;
@@ -1149,8 +1151,19 @@ const DECOR = [{
   id: 'roch-glazik', modele: 'roch-glazik.glb?v=2', position: [177472, 6830159, 225], cap: 180,
   arbres: ['354/1660/610', '354/1660/597', '354/1660/628', '354/1660/620', '354/1660/622', '354/1660/629'],
 }, {
-  id: 'piscine', modele: 'piscine.glb?v=1', position: [177451.55, 6830401.36, 183.3], cap: 5.3, arbres: [],
+  id: 'piscine', modele: 'piscine.glb?v=2', position: [177451.55, 6830401.36, 183.3], cap: 5.3, arbres: [],
 }];
+// La terrasse et son escalier à 3 marches, posé contre un bord : côté vu du chemin, et place le long de ce bord en mètres.
+const TERRASSE = { x: 177583.9, y: 6830426.6, z: 203.85, cap: 342.6, demiX: 6.5, demiZ: 3.55 };
+const COTES = { avant: 0, gauche: 90, arriere: 180, droite: 270 };
+const MARCHES = { cote: 'arriere', u: 5 };
+function bordTerrasse({ cote, u }) {
+  const { x, y, z, cap, demiX, demiZ } = TERRASSE;
+  const a = (cap * Math.PI) / 180;
+  const [lx, lz] = { avant: [u, demiZ], arriere: [u, -demiZ], gauche: [-demiX, u], droite: [demiX, u] }[cote];
+  return { position: [x - lx * Math.cos(a) + lz * Math.sin(a), y + lx * Math.sin(a) + lz * Math.cos(a), z], cap: (cap + COTES[cote]) % 360 };
+}
+const MODELE_ESCALIER = { id: 'escalier', modele: 'escalier.glb?v=1', ...bordTerrasse(MARCHES) };
 // Lieux-dits : leur nom reste affiché dans les deux vues.
 const LIEUX = [{
   type: 'Feature',
@@ -1225,7 +1238,7 @@ async function chargerBatiments() {
   afficherBatiments();
   for (const id of SUPPRIMES) map.setFeatureState('buildings', id, { hidden: true });
   ajouterPastilles(LIEUX, () => !pics); // avec les pics, le même nom porte son altitude
-  const objets = [...emprises.map((f) => f.properties), ...DECOR];
+  const objets = [...emprises.map((f) => f.properties), ...DECOR, MODELE_ESCALIER];
   await Promise.all(objets.filter((o) => o.modele).map(poserModele));
 }
 
@@ -1238,6 +1251,7 @@ async function poserModele(objet3D) {
     url: modele, position, bearing: cap, visible: visible(),
   });
   modeles.push({ objet, visible });
+  if (ESCALIER && objet3D === MODELE_ESCALIER) preparerEscalier(objet);
   if (PLACEMENT && objet3D.nom === 'Moulin à vent') preparerPlacement(objet, position, cap);
   objet.setVisible(visible()); // la vue a pu changer pendant le chargement
   if (ign) map.setFeatureState('buildings', ign, { hidden: true });
@@ -1496,25 +1510,74 @@ function poserMoulin(hit) {
   changerPose({ x, y, z: map.groundHeight(x, y) ?? hit.pos[2], cap: poses.at(-1).cap });
 }
 
+// Page « ?escalier » : même principe, mais l'escalier se colle tout seul au bord de la terrasse le plus proche du doigt.
+let escalier = null;
+const essais = [MARCHES];
+function preparerEscalier(objet) {
+  escalier = objet;
+  montrerEscalier();
+}
+
+function montrerEscalier(message) {
+  ficher(message ?? (essais.length > 1
+    ? 'Recliquez pour ajuster. Quand la place est bonne, touchez « Copier la position ».'
+    : "Cliquez sur le bord de la terrasse, à l'endroit où va l'escalier."));
+  $('revenir').disabled = $('valider').disabled = essais.length < 2;
+}
+
+function changerEscalier() {
+  const { position, cap } = bordTerrasse(essais.at(-1));
+  escalier.setPosition(position).setBearing(cap);
+  montrerEscalier();
+}
+
+function poserEscalier(hit) {
+  if (!escalier) return;
+  const { sx, sy } = hit ?? doigt; // pas de `hit` sur un modèle 3D
+  let mieux = { d: Infinity };
+  for (const cote of Object.keys(COTES)) {
+    const bout = (cote === 'avant' || cote === 'arriere' ? TERRASSE.demiX : TERRASSE.demiZ) - 0.85;
+    for (let u = -bout; u <= bout + 0.01; u += 0.1) {
+      const ecran = map.project(bordTerrasse({ cote, u }).position);
+      const d = ecran ? Math.hypot(ecran[0] - sx, ecran[1] - sy) : Infinity;
+      if (d < mieux.d) mieux = { d, cote, u: Math.round(u * 10) / 10 };
+    }
+  }
+  if (mieux.d > 160) return montrerEscalier('Cliquez plus près du bord de la terrasse.');
+  essais.push({ cote: mieux.cote, u: mieux.u });
+  changerEscalier();
+}
+
 $('tourner').addEventListener('click', () => {
   const pose = poses.at(-1);
   changerPose({ ...pose, cap: (pose.cap + 15) % 360 });
 });
 
 $('revenir').addEventListener('click', () => {
+  if (ESCALIER) {
+    essais.pop();
+    return changerEscalier();
+  }
   poses.pop();
   changerPose();
 });
 
 $('valider').addEventListener('click', async () => {
-  const { x, y, z, cap } = poses.at(-1);
-  const texte = `Moulin à vent à placer : ${x}, ${y}, altitude ${z.toFixed(1)}, orientation ${Math.round(cap)}`;
+  const montrer = ESCALIER ? montrerEscalier : montrerPlacement;
+  let texte;
+  if (ESCALIER) {
+    const { cote, u } = essais.at(-1);
+    texte = `Escalier de la terrasse à placer : côté ${cote}, ${u}`;
+  } else {
+    const { x, y, z, cap } = poses.at(-1);
+    texte = `Moulin à vent à placer : ${x}, ${y}, altitude ${z.toFixed(1)}, orientation ${Math.round(cap)}`;
+  }
   try {
     await navigator.clipboard.writeText(texte);
-    montrerPlacement('Position copiée. Collez-la dans la conversation avec Claude.');
+    montrer('Position copiée. Collez-la dans la conversation avec Claude.');
   } catch (e) {
     console.error(e);
-    montrerPlacement(`Copiez ce texte : ${texte}`);
+    montrer(`Copiez ce texte : ${texte}`);
   }
 });
 
@@ -1526,7 +1589,7 @@ const SOURCES = 'Données IGN : LiDAR HD, RGE ALTI, BD ORTHO, BD TOPO, CoSIA, Li
 $('sources').addEventListener('click', () => {
   const ouverte = !$('fiche').hidden && $('fiche').querySelector('p').textContent === SOURCES;
   choisir(null);
-  if (ouverte) return ELAGAGE ? montrerElagage() : PLACEMENT && montrerPlacement();
+  if (ouverte) return ELAGAGE ? montrerElagage() : ESCALIER ? montrerEscalier() : PLACEMENT && montrerPlacement();
   touche = true;
   ficher({ titre: 'Sources', detail: SOURCES });
 });
@@ -1534,6 +1597,7 @@ $('fermer').addEventListener('click', () => {
   choisir(null);
   if (ELAGAGE) montrerElagage();
   if (PLACEMENT) montrerPlacement();
+  if (ESCALIER) montrerEscalier();
 });
 
 function montrerChemins(visibles) {
@@ -2210,7 +2274,7 @@ try {
   map = await DouarMap.create({
     container: 'carte',
     accessKey: CLE,
-    ...(ELAGAGE ? DEPART_ELAGAGE : PLACEMENT ? DEPART_PLACEMENT : DESCENTE ? BRETAGNE.vue : DEPART),
+    ...(ELAGAGE ? DEPART_ELAGAGE : PLACEMENT ? DEPART_PLACEMENT : ESCALIER ? DEPART_ESCALIER : DESCENTE ? BRETAGNE.vue : DEPART),
     settings: ELAGAGE ? { ...vue.settings, highlightColor: '#ff2a1a' } : vue.settings,
     shaders: { terrain: vue.ombrage, vegetation: ARBRES, roads: ROUTES, post: FINITION },
     keyboard: false,
@@ -2248,7 +2312,7 @@ try {
     doigt.sx = e.offsetX;
     doigt.sy = e.offsetY;
   }, true);
-  map.on('click', ELAGAGE ? choisirArbre : PLACEMENT ? poserMoulin : (hit) => { if (!coupe?.ouverte()) toucher(hit); });
+  map.on('click', ELAGAGE ? choisirArbre : PLACEMENT ? poserMoulin : ESCALIER ? poserEscalier : (hit) => { if (!coupe?.ouverte()) toucher(hit); });
   map.on('render', placerPastilles);
   coupe = creerCoupe({ map, $, surChangement: (ouverte) => {
     $('couper').setAttribute('aria-pressed', String(ouverte));
@@ -2275,6 +2339,12 @@ try {
   }
   $('commandes').hidden = false;
   if (!ELAGAGE) $('outils').hidden = false;
+  if (ESCALIER) {
+    $('placement').hidden = false;
+    $('tourner').hidden = true; // l'escalier s'oriente seul
+    if ($('vegetation').getAttribute('aria-pressed') === 'true') $('vegetation').click();
+    montrerEscalier();
+  }
   if (PLACEMENT) {
     $('placement').hidden = false;
     montrerPlacement();
