@@ -417,6 +417,14 @@ if (createShaderModule) {
     return createShaderModule.call(this, { ...options, code });
   };
 }
+// Les murs et les toits des modèles 3D, vus de biais, restent nets : Douar ne demande pas ce filtrage.
+const { createSampler } = globalThis.GPUDevice?.prototype ?? {};
+if (createSampler) {
+  GPUDevice.prototype.createSampler = function (options) {
+    const matiere = options?.addressModeU === 'repeat' && options.mipmapFilter === 'linear' && options.minFilter === 'linear' && options.magFilter === 'linear';
+    return createSampler.call(this, matiere ? { ...options, maxAnisotropy: 8 } : options);
+  };
+}
 const DUREE_POUSSE_BOUTON = 2500; // ms, avec le bouton « Végétation »
 const DEPART_ELAGAGE = { target: [177556.7, 6830171.8, 205], distance: 862, bearing: 0, pitch: -89 };
 const DEPART_PLACEMENT = { target: [177595, 6830285, 215], distance: 300, bearing: 0, pitch: -60 };
