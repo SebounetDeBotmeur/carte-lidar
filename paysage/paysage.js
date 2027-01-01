@@ -194,15 +194,16 @@ function boisLointains(d, proche) {
 }
 const arbresLoin = new THREE.Group();
 
-// Lignes posées au sol, suivies tous les deux mètres : parcelles, précision de ma position.
+// Lignes posées au sol et suivant le relief : parcelles, précision de ma position.
 function suivreAuSol(anneau, points) {
   let avant = null;
   for (let i = 1; i < anneau.length; i++) {
     const [a, b] = [anneau[i - 1], anneau[i]];
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+    const loin = Math.hypot(a[0] + 16, a[1] + 152); // plus c'est loin, moins il faut de points
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (loin < 380 ? 3 : 14)));
     for (let k = i === 1 ? 0 : 1; k <= n; k++) {
       const [x, y] = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
-      const z = hauteur(x, y);
+      const z = Math.abs(x) + Math.abs(y) < 2200 ? hauteur(x, y) : null;
       const p = z === null ? null : [x, z + 0.35, -y];
       if (avant && p) points.push(...avant, ...p);
       avant = p;
