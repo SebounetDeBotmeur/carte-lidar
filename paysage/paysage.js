@@ -274,14 +274,15 @@ export async function creerPaysage({ map, toL93, jardin, surReprise }) {
   S.carte = () => {
     const { pos, fovY } = map.camera;
     const { fwd } = map.camera.basis();
-    const cible = map.center?.pos;
-    const d = cible ? Math.hypot(...pos.map((v, i) => v - cible[i])) : 300;
     const cle = [...pos, ...fwd, fovY].map((v) => v.toFixed(5)).join();
     if (cle === avant) return;
     avant = cle;
     const [x, y] = local(pos[0], pos[1]);
     const sous = hauteur(x, y);
     const z = Math.max(pos[2] - ORIGINE[2], sous === null ? -1e9 : sous + 0.5);
+    // Distance du sol au milieu de l'écran : elle règle les ombres, l'herbe et la brume.
+    let d = 2;
+    while (d < 2500 && z + fwd[2] * d > (hauteur(x + fwd[0] * d, y + fwd[1] * d) ?? 0)) d *= 1.03;
     cam.position.set(x, z, -y);
     cam.fov = (fovY * 180) / Math.PI;
     ctl.target.set(x + fwd[0] * d, z + fwd[2] * d, -y - fwd[1] * d);
@@ -303,13 +304,11 @@ export async function creerPaysage({ map, toL93, jardin, surReprise }) {
   let montre = false;
   return {
     cadre,
-    // À moins de 1600 m de la propriété, la carte prend ce rendu ; au-delà, Douar montre la région.
+    // À moins de 1900 m de la propriété, la carte prend ce rendu ; au-delà, Douar montre la région.
     convient() {
-      const c = map.center?.pos;
       const { pos } = map.camera;
-      const [x, y] = local(...(c ?? pos));
       const [u, v] = local(...pos);
-      return Math.hypot(x + 16, y + 152) < 850 && Math.hypot(u + 16, v + 152, pos[2] - ORIGINE[2]) < 1900;
+      return Math.hypot(u + 16, v + 152, pos[2] - ORIGINE[2]) < 1900;
     },
     montrer(oui) {
       if (oui === montre) return;
