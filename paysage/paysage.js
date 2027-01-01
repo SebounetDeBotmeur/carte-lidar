@@ -7,6 +7,9 @@ import { E, valider, decoder, raz } from './js/etat.js';
 import { refaire } from './js/monde.js';
 import { habiller, modele } from './js/plantes.js';
 import { PLANTES } from './js/catalogue.js';
+import { LineMaterial } from './three/lines/LineMaterial.js';
+import { LineSegments2 } from './three/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from './three/lines/LineSegmentsGeometry.js';
 
 const { S } = SC;
 const ORIGINE = [177561.35, 6830433.06, 199.87]; // le manoir, en Lambert 93
@@ -191,22 +194,25 @@ function boisLointains(d, proche) {
 }
 const arbresLoin = new THREE.Group();
 
-// Lignes posées au sol, suivies mètre par mètre : parcelles, précision de ma position.
-function ligneAuSol(anneau, couleur, groupe) {
-  const p = [];
+// Lignes posées au sol, suivies tous les deux mètres : parcelles, précision de ma position.
+function suivreAuSol(anneau, points) {
+  let avant = null;
   for (let i = 1; i < anneau.length; i++) {
     const [a, b] = [anneau[i - 1], anneau[i]];
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
     for (let k = i === 1 ? 0 : 1; k <= n; k++) {
       const [x, y] = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
       const z = hauteur(x, y);
-      if (z === null) return;
-      p.push(new THREE.Vector3(x, z + 0.35, -y));
+      const p = z === null ? null : [x, z + 0.35, -y];
+      if (avant && p) points.push(...avant, ...p);
+      avant = p;
     }
   }
-  const g = new THREE.BufferGeometry().setFromPoints(p);
-  groupe.add(new THREE.Line(g, couleur));
 }
+function tracer(points, matiere, groupe) {
+  if (points.length) groupe.add(new LineSegments2(new LineSegmentsGeometry().setPositions(points), matiere));
+}
+const ligne = (color, linewidth) => new LineMaterial({ color, linewidth, toneMapped: false });
 const vider = (groupe) => {
   for (const m of [...groupe.children]) { m.geometry.dispose(); groupe.remove(m); }
 };
@@ -248,9 +254,9 @@ export async function creerPaysage({ map, toL93, jardin, surReprise }) {
   const parcelles = new THREE.Group();
   const moi = new THREE.Group();
   S.scene.add(parcelles, moi);
-  const trait = new THREE.LineBasicMaterial({ color: '#ff7a1a', fog: false });
-  const choix = new THREE.LineBasicMaterial({ color: '#fff3c4', fog: false });
-  const bleu = new THREE.LineBasicMaterial({ color: '#0a6cff', fog: false });
+  const trait = ligne('#ff8a2a', 2);
+  const choix = ligne('#fff3c4', 4);
+  const bleu = ligne('#0a6cff', 3);
   const rond = document.createElement('canvas').getContext('2d');
   rond.canvas.width = rond.canvas.height = 64;
   rond.fillStyle = '#fff';
@@ -337,14 +343,17 @@ export async function creerPaysage({ map, toL93, jardin, surReprise }) {
     },
     cadastre(features, choisie) {
       vider(parcelles);
+      const [toutes, une] = [[], []];
       for (const f of features ?? []) {
         const { type, coordinates } = f.geometry;
         for (const polygone of type === 'MultiPolygon' ? coordinates : [coordinates]) {
           for (const anneau of polygone) {
-            ligneAuSol(anneau.map((c) => local(...toL93(c[0], c[1]))), f.properties.idu === choisie ? choix : trait, parcelles);
+            suivreAuSol(anneau.map((c) => local(...toL93(c[0], c[1]))), f.properties.idu === choisie ? une : toutes);
           }
         }
       }
+      tracer(toutes, trait, parcelles);
+      tracer(une, choix, parcelles);
       S.besoin = true;
     },
     position({ longitude, latitude, accuracy }) {
@@ -354,7 +363,9 @@ export async function creerPaysage({ map, toL93, jardin, surReprise }) {
       repere.visible = z !== null;
       if (z !== null) {
         repere.position.set(x, z + 0.3, -y);
-        ligneAuSol(Array.from({ length: 49 }, (_, i) => [x + Math.cos((i * Math.PI) / 24) * accuracy, y + Math.sin((i * Math.PI) / 24) * accuracy]), bleu, moi);
+        const cercle = [];
+        suivreAuSol(Array.from({ length: 49 }, (_, i) => [x + Math.cos((i * Math.PI) / 24) * accuracy, y + Math.sin((i * Math.PI) / 24) * accuracy]), cercle);
+        tracer(cercle, bleu, moi);
       }
       S.besoin = true;
     },
