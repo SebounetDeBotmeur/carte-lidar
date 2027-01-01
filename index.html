@@ -1669,7 +1669,7 @@ const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // Végétation progressive, à la demande de seb : 0 = sous le sol, 1 = tous les arbres à leur taille.
 // Rendu de « Jardins du manoir » pour la vue 3D, à la demande de seb : dessiné par-dessus Douar près de la propriété.
 // Dessous, Douar garde la caméra, les gestes et les repères, avec le moins de détails possible.
-const PLANTATIONS = false; // jardin.json : projets de jardin de seb, à ne publier qu'avec son accord
+const PLANTATIONS = true; // jardin.json : projets de jardin de seb, publiés avec son accord
 let paysage = null;
 let couvert = false;
 function accorderPaysage() {
@@ -1686,7 +1686,7 @@ function accorderPaysage() {
   }
 }
 async function chargerPaysage() {
-  const { creerPaysage } = await import('./paysage/paysage.js?v=1');
+  const { creerPaysage } = await import('./paysage/paysage.js?v=2');
   paysage = await creerPaysage({ map, toL93, jardin: PLANTATIONS, surReprise: () => {
     paysage.montrer(false); // carte graphique reprise par le système : Douar prend le relais
     paysage = null;

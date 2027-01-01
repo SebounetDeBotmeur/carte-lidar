@@ -1,12 +1,12 @@
-// Rendu paysager de la vue 3D, repris de « Jardins du manoir » (js/, avec three.js 0.180) : sol, arbres par essence, herbe,
+// Rendu paysager de la vue 3D, repris de « Jardins du manoir » (js-v2/, avec three.js 0.180) : sol, arbres par essence, herbe,
 // eau, ombres et soleil. Il se dessine par-dessus Douar, qui garde la caméra, les gestes et les repères.
-import { THREE } from './js/base.js';
-import { T, U, sol, loin } from './js/terrain.js';
-import * as SC from './js/scene.js';
-import { E, valider, decoder, raz } from './js/etat.js';
-import { refaire } from './js/monde.js';
-import { habiller, modele } from './js/plantes.js';
-import { PLANTES } from './js/catalogue.js';
+import { THREE } from './js-v2/base.js';
+import { T, U, sol, loin } from './js-v2/terrain.js';
+import * as SC from './js-v2/scene.js';
+import { E, valider, validerBois, validerLieux, decoder, raz } from './js-v2/etat.js';
+import { refaire } from './js-v2/monde.js';
+import { habiller, modele } from './js-v2/plantes.js';
+import { PLANTES } from './js-v2/catalogue.js';
 import { LineMaterial } from './three/lines/LineMaterial.js';
 import { LineSegments2 } from './three/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from './three/lines/LineSegmentsGeometry.js';
@@ -15,7 +15,7 @@ const { S } = SC;
 const ORIGINE = [177561.35, 6830433.06, 199.87]; // le manoir, en Lambert 93
 const local = (x, y) => [x - ORIGINE[0], y - ORIGINE[1]];
 const lire = async (nom) => {
-  const r = await fetch(new URL(nom, import.meta.url));
+  const r = await fetch(new URL(nom, import.meta.url), { cache: nom === 'jardin.json' ? 'no-cache' : 'default' });
   if (!r.ok) throw new Error(`${nom} : ${r.status}`);
   return r.json();
 };
@@ -240,6 +240,8 @@ export async function creerPaysage({ map, toL93, jardin, surReprise }) {
   if (plantations) {
     E.objets = plantations.objets.map(valider).filter(Boolean);
     E.abattus = plantations.abattus;
+    E.bois = validerBois(plantations.bois);
+    E.lieux = validerLieux(plantations.lieux);
     decoder(plantations.relief);
   }
   raz();

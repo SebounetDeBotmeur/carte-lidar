@@ -1,6 +1,7 @@
 // Fabrique les plantes en volume à partir du catalogue : bois, feuillage, fleurs, fruits, selon le mois et l'âge.
 import{THREE,borne,mix,hasard,graine,texFeuille}from'./base.js';
 import{PLANTES,dansMois}from'./catalogue.js';
+import{teinte}from'./varietes.js';
 class Piece{constructor(){this.p=[];this.n=[];this.u=[];this.c=[]}
  v(x,y,z,n,u,w,c){this.p.push(x,y,z);this.n.push(n[0],n[1],n[2]);this.u.push(u,w);this.c.push(c,c,c)}
  carte(o,U,W,n,c,r=[0,0,1,1]){const[x,y,z]=o,a=[-1,-1],b=[1,-1],d=[1,1],e=[-1,1];for(const q of[a,b,d,a,d,e])this.v(x+U[0]*q[0]+W[0]*q[1],y+U[1]*q[0]+W[1]*q[1],z+U[2]*q[0]+W[2]*q[1],n,q[0]<0?r[0]:r[2],q[1]<0?r[1]:r[3],q[1]<0?c*.86:c)}
@@ -100,5 +101,5 @@ export class Champ{constructor(scene){this.g=new THREE.Group;scene.add(this.g)}
  // liste : [{e,x,y,z,r,s,sy?}] ; tri par espèce
  poser(liste,mois,leger=false,ombre=true){for(const c of[...this.g.children]){c.dispose?.();this.g.remove(c)}const E=new Map;for(const q of liste){if(q.s<=0||!PLANTES[q.e])continue;(E.get(q.e)||E.set(q.e,[]).get(q.e)).push(q)}
   const M=new THREE.Matrix4,Q=new THREE.Quaternion,Y=new THREE.Vector3(0,1,0),P=new THREE.Vector3,S=new THREE.Vector3,C=new THREE.Color;this.n=0;
-  for(const[e,L]of E){const mod=modele(e,leger||L.length>250),s=habiller(mod,mois);for(const k in mod.P){const vis=k==='bois'||s[k];if(!vis)continue;const im=new THREE.InstancedMesh(mod.P[k][0],mod.P[k][1],L.length);im.userData={k,e};im.castShadow=ombre&&k!=='fle';im.receiveShadow=k!=='ram';L.forEach((q,i)=>{Q.setFromAxisAngle(Y,q.r||0);M.compose(P.set(q.x,q.y,q.z),Q,S.set(q.s,q.s*(q.sy||1),q.s));im.setMatrixAt(i,M);if(k==='feu'){const v=.86+((q.r*7.13)%1)*.26;im.setColorAt(i,C.setRGB(v,v,v*.96))}});im.frustumCulled=false;this.g.add(im);this.n+=L.length*mod.P[k][0].attributes.position.count/3}}}
+  for(const[e,L]of E){const mod=modele(e,leger||L.length>250),s=habiller(mod,mois);for(const k in mod.P){const vis=k==='bois'||s[k];if(!vis)continue;const im=new THREE.InstancedMesh(mod.P[k][0],mod.P[k][1],L.length);im.userData={k,e};im.castShadow=ombre&&k!=='fle';im.receiveShadow=k!=='ram';const col=(k==='feu'||k==='fle')&&L.some(q=>teinte(e,q.v));L.forEach((q,i)=>{Q.setFromAxisAngle(Y,q.r||0);M.compose(P.set(q.x,q.y,q.z),Q,S.set(q.s,q.s*(q.sy||1),q.s));im.setMatrixAt(i,M);if(k==='feu'){const v=.86+((q.r*7.13)%1)*.26;C.setRGB(v,v,v*.96);const t=col&&teinte(e,q.v)?.fe;if(t&&(mod.p.pers||mois<10))C.multiply(t);im.setColorAt(i,C)}else if(k==='fle'&&col)im.setColorAt(i,teinte(e,q.v)?.fl||C.setRGB(1,1,1))});im.frustumCulled=false;this.g.add(im);this.n+=L.length*mod.P[k][0].attributes.position.count/3}}}
 }
